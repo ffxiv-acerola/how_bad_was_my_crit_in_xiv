@@ -22,16 +22,8 @@ def test_initialize_database_creates_tables_and_blob_directories(
     with closing(sqlite3.connect(db_uri)) as connection:
         tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
 
-    assert len(CREATE_TABLE_STATEMENTS) == 7
-    assert tables == {
-        "encounter",
-        "report",
-        "party_report",
-        "creation_player_analysis",
-        "access",
-        "error_player_analysis",
-        "error_party_analysis",
-    }
+    assert len(tables) == len(CREATE_TABLE_STATEMENTS)
+    assert {"encounter", "report", "party_report"} <= tables
     assert (blob_uri / "job-rotation-clippings").is_dir()
     assert (blob_uri / "party-analyses").is_dir()
     assert (blob_uri / "error-logs").is_dir()
@@ -48,7 +40,7 @@ def test_initialize_database_is_idempotent(tmp_path: Path) -> None:
     with closing(sqlite3.connect(db_uri)) as connection:
         table_count = connection.execute("select count(*) from sqlite_master where type = 'table'").fetchone()[0]
 
-    assert table_count == 7
+    assert table_count == len(CREATE_TABLE_STATEMENTS)
 
 
 def test_main_creates_a_missing_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

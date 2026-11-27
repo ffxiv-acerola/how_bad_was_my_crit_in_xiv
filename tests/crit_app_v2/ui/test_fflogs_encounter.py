@@ -83,15 +83,6 @@ def test_phase_select_state_visibility(encounter_id, visible):
     assert data[0] == {"value": "0", "label": "Entire Fight"}
 
 
-def test_players_by_role_orders_roles_and_ids():
-    """Roles follow enum order and players sort by FFLogs ID."""
-    grouped = _encounter().players_by_role()
-
-    assert list(grouped) == list(Role)
-    assert [p.player_id for p in grouped[Role.TANK]] == [2, 9]
-    assert grouped[Role.MELEE] == []
-
-
 def test_job_selection_locks_to_role_and_clears_mismatch():
     """Only the selected role is enabled; mismatched selections are cleared."""
     group = job_selection(_encounter(), Role.TANK, selected_player_id="5")

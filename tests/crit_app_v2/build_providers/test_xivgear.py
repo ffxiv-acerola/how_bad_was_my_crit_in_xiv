@@ -218,12 +218,79 @@ def test_recognized_valid_or_unvalidated_xivgear_links_are_not_rejected_locally(
     monkeypatch,
 ):
     """Validate recognizable share IDs but defer other valid routes to XIVGear."""
+    requested = []
+    response = xivgear_response(xivgear_set(name="Only"))
+
+    def fake_query(raw_url):
+        requested.append(raw_url)
+        return response
+
+    monkeypatch.setattr("crit_app_v2.build_providers.xivgear._query_xiv_gear_sets", fake_query)
+
+    loaded = load_xiv_gear_build(build_url(url))
+
+    assert len(requested) == 1
+    assert [set_.build_name for set_ in loaded.sets] == ["Only"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://xivgear.app/?page=sl%7Cnot-a-uuid",
+        "https://xivgear.app/sl/not-a-uuid",
+        "https://share.xivgear.app/share/not-a-uuid",
+        "https://xivgear.app/#/sl/not-a-uuid",
+    ],
+    ids=["query", "sl-path", "share-path", "fragment"],
+)
+def test_malformed_share_ids_are_rejected_before_any_request(url, monkeypatch):
+    """Reject a malformed share UUID in every recognized link format without a network call."""
     monkeypatch.setattr(
         "crit_app_v2.build_providers.xivgear._query_xiv_gear_sets",
-        lambda raw_url: {"sets": []},
+        lambda _url: pytest.fail("Malformed share identifiers should be rejected locally."),
     )
-    build = build_url(url)
 
     with pytest.raises(BuildProviderError) as error:
-        load_xiv_gear_build(build)
+        load_xiv_gear_build(build_url(url))
+
     assert error.value.category is BuildErrorCategory.REJECTED
+
+
+def test_single_separator_response_is_rejected():
+    """Reject a sheet whose only entry is a separator."""
+    url = build_url()
+
+    with pytest.raises(BuildProviderError) as error:
+        _gearset_index(url.build_url, xivgear_response(xivgear_set(is_separator=True)))
+    assert error.value.category is BuildErrorCategory.REJECTED
+
+
+def test_sheet_with_only_separators_is_rejected(monkeypatch):
+    """Reject a multi-entry sheet with no usable sets."""
+    response = xivgear_response(xivgear_set(is_separator=True), xivgear_set(is_separator=True))
+    monkeypatch.setattr("crit_app_v2.build_providers.xivgear._query_xiv_gear_sets", lambda _url: response)
+
+    with pytest.raises(BuildProviderError) as error:
+        load_xiv_gear_build(build_url())
+
+    assert error.value.category is BuildErrorCategory.REJECTED
+
+
+def test_non_xivgear_url_is_rejected_without_a_request(monkeypatch):
+    """Refuse a URL classified as another provider."""
+    monkeypatch.setattr(
+        "crit_app_v2.build_providers.xivgear._query_xiv_gear_sets",
+        lambda _url: pytest.fail("No request should be made."),
+    )
+    etro_url = BuildUrl(build_url=AnyHttpUrl("https://etro.gg/gearset/11111111-1111-4111-8111-111111111111"))
+
+    with pytest.raises(BuildProviderError) as error:
+        load_xiv_gear_build(etro_url)
+
+    assert error.value.category is BuildErrorCategory.REJECTED
+
+
+def test_unknown_job_in_a_set_is_an_error():
+    """Surface a set whose job is not a known job."""
+    with pytest.raises(ValueError):
+        _process_xiv_gear_set(xivgear_set(job="XYZ"), 0)

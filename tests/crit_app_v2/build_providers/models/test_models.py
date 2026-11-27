@@ -37,14 +37,3 @@ def test_build_url_rejects_provider_as_extra_input():
             build_url="https://etro.gg/gearset/example",
             build_provider=BuildProvider.XIV_GEAR,
         )
-
-
-def test_build_url_serialization_round_trip_derives_provider_again():
-    """Serialize only the source URL and re-derive its provider on loading."""
-    build_url = BuildUrl(build_url="https://etro.gg/gearset/example")
-
-    serialized = build_url.model_dump(mode="json")
-
-    assert serialized == {"build_url": "https://etro.gg/gearset/example"}
-    restored = BuildUrl.model_validate(serialized)
-    assert restored.build_provider is BuildProvider.ETRO

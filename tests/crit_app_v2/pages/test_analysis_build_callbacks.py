@@ -3,6 +3,7 @@
 from unittest.mock import patch
 
 import dash
+import pytest
 from pydantic import AnyHttpUrl
 
 from crit_app_v2.build_providers import (
@@ -15,14 +16,15 @@ from crit_app_v2.build_providers import (
 )
 from crit_app_v2.build_providers.models.etro_models import LoadedEtroBuild
 from crit_app_v2.build_providers.models.xivgear_models import LoadedXivGearSet
-from crit_app_v2.game_data import STAT_INPUTS, Role, Stats
+from crit_app_v2.game_data import ROLE_SPECS, SPEED_STAT_SPEC, STAT_INPUTS, Role, Stats
+from crit_app_v2.ui.build_errors import build_error_message
 
 with patch("dash.register_page"):
     from crit_app_v2.pages.analysis import (
-        _xiv_gear_selector_state,
         apply_loaded_job_build,
         job_build_validator,
         load_job_build_from_url,
+        role_stat_labels,
     )
 
 
@@ -60,18 +62,6 @@ def _xiv_gear_build(*, selected_index: int | None = None):
             ),
         ],
     )
-
-
-def test_xiv_gear_selector_uses_original_response_indexes():
-    """Keep selector values aligned with indexes retained by the provider."""
-    options, style, value = _xiv_gear_selector_state(_xiv_gear_build(selected_index=2))
-
-    assert options == [
-        {"label": "First set", "value": "0"},
-        {"label": "Second set", "value": "2"},
-    ]
-    assert style == {}
-    assert value == "2"
 
 
 def test_apply_loaded_xiv_gear_set_populates_role_and_selected_stats():
@@ -126,20 +116,18 @@ def test_provider_load_callback_serializes_loaded_build(monkeypatch):
     assert result[4] == "2"
 
 
-def test_invalid_or_unsupported_url_has_friendly_feedback(monkeypatch):
-    """Avoid exposing URL parser details for unsupported input."""
+def test_invalid_url_error_is_rendered_through_shared_adapter(monkeypatch):
+    """Render a rejected URL with the shared provider-error message."""
+    error = BuildProviderError(BuildErrorCategory.INVALID_URL)
 
     def reject_url(_url):
-        raise BuildProviderError(BuildErrorCategory.INVALID_URL)
+        raise error
 
-    monkeypatch.setattr(
-        "crit_app_v2.pages.analysis.validate_job_build_url",
-        reject_url,
-    )
+    monkeypatch.setattr("crit_app_v2.pages.analysis.validate_job_build_url", reject_url)
 
     result = load_job_build_from_url(1, "https://example.com/build")
 
-    assert result[1] == ("Invalid or unsupported URL. Enter a valid Etro or XIVGear build URL.")
+    assert result[1] == build_error_message(error)
 
 
 def test_provider_load_callback_renders_normalized_error(monkeypatch):
@@ -149,25 +137,28 @@ def test_provider_load_callback_renders_normalized_error(monkeypatch):
         lambda url: BuildUrl(build_url=AnyHttpUrl("https://xivgear.app")),
     )
 
+    error = BuildProviderError(
+        BuildErrorCategory.PROVIDER_UNAVAILABLE,
+        provider=BuildProvider.XIV_GEAR,
+        status_code=500,
+    )
+
     def reject_build(_build_url):
-        raise BuildProviderError(
-            BuildErrorCategory.PROVIDER_UNAVAILABLE,
-            provider=BuildProvider.XIV_GEAR,
-            status_code=500,
-        )
+        raise error
 
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_job_build", reject_build)
 
     result = load_job_build_from_url(1, "https://xivgear.app/?page=broken")
 
-    assert result[1] == ("XIVGear couldn't load this build. Check the link or try again later.")
+    assert result[1] == build_error_message(error)
 
 
-def test_job_build_validator_accepts_role_value_from_dash():
-    """Convert the Dash string role before draft validation checks Tenacity."""
+def _validator_args(role: Role, **overrides):
+    """Build positional validator inputs from each stat's lower bound."""
     values = {stat: STAT_INPUTS[stat].lower for stat in Stats}
-    result = job_build_validator(
-        Role.TANK.value,
+    values.update({Stats(key): value for key, value in overrides.items()})
+    return (
+        role.value,
         values[Stats.MAIN_STAT],
         values[Stats.DETERMINATION],
         values[Stats.SPEED_STAT],
@@ -177,4 +168,45 @@ def test_job_build_validator_accepts_role_value_from_dash():
         values[Stats.TENACITY],
     )
 
-    assert result[0] is False
+
+def test_job_build_validator_enables_submission_for_valid_tank_form():
+    """Accept the Dash string role and enable submission for a valid form."""
+    result = job_build_validator(*_validator_args(Role.TANK))
+
+    assert result == (False,) + (None,) * 7
+
+
+def test_job_build_validator_maps_field_error_to_its_output():
+    """Show an invalid stat's error only on that stat's output."""
+    result = job_build_validator(*_validator_args(Role.TANK, determination=STAT_INPUTS[Stats.DETERMINATION].lower - 1))
+
+    assert result[0] is True
+    assert [i for i, error in enumerate(result[1:]) if error] == [1]
+
+
+@pytest.mark.parametrize(
+    ("role", "tenacity_visible"),
+    [(Role.TANK, True), (Role.HEALER, False), (Role.MELEE, False)],
+    ids=["tank", "healer", "melee"],
+)
+def test_role_labels_and_tenacity_row_visibility(role, tenacity_visible):
+    """Show the Tenacity row only for Tanks, with role-specific labels."""
+    main_label, speed_label, style = role_stat_labels(role.value)
+
+    assert main_label == ROLE_SPECS[role].main_stat_label
+    assert speed_label == SPEED_STAT_SPEC[ROLE_SPECS[role].speed_stat].display_name
+    assert style == {"display": "block" if tenacity_visible else "none"}
+
+
+def test_apply_loaded_build_ignores_an_empty_build():
+    """Leave inputs untouched when no build is loaded."""
+    assert apply_loaded_job_build(None, "0") == (dash.no_update,) * 8
+    assert apply_loaded_job_build({}, "0") == (dash.no_update,) * 8
+
+
+@pytest.mark.parametrize("selected_index", ["abc", "99"], ids=["non-int-index", "unknown-index"])
+def test_apply_loaded_xiv_gear_ignores_unusable_selection(selected_index):
+    """Leave manual values untouched when the selected set does not exist."""
+    data = _xiv_gear_build().model_dump(mode="json")
+
+    assert apply_loaded_job_build(data, selected_index) == (dash.no_update,) * 8

@@ -43,7 +43,7 @@ def test_order_and_duplicate_names_are_preserved():
     assert len({g.id for g in result.library.gearsets}) == 3
 
 
-@pytest.mark.parametrize("default_index", [1, "1", 1.0], ids=["int", "string", "float"])
+@pytest.mark.parametrize("default_index", [1, "1", " 1 ", 1.0], ids=["int", "string", "padded-string", "whole-float"])
 def test_default_index_resolves_to_gearset_id(default_index):
     """Resolve the legacy default index to the migrated gearset's ID."""
     result = migrate_legacy_gearsets([_legacy(name="A"), _legacy(name="B")], default_index)
@@ -53,8 +53,8 @@ def test_default_index_resolves_to_gearset_id(default_index):
 
 @pytest.mark.parametrize(
     "default_index",
-    [None, "", "abc", -1, 5, True],
-    ids=["none", "empty", "garbage", "negative", "out-of-range", "bool"],
+    [None, "", "abc", -1, 5, True, 1.5],
+    ids=["none", "empty", "garbage", "negative", "out-of-range", "bool", "fractional-float"],
 )
 def test_unusable_default_index_means_no_default(default_index):
     """Ignore default indexes that do not identify a migrated gearset."""
@@ -133,3 +133,13 @@ def test_non_list_store_yields_empty_library(stored):
 
     assert result.library.gearsets == ()
     assert result.skipped == 0
+
+
+def test_default_pointing_at_record_dropped_by_the_size_limit_is_cleared():
+    """Clear the default when its record was skipped for exceeding the library limit."""
+    records = [_legacy(name=f"Set {i}") for i in range(MAX_SAVED_GEARSETS + 1)]
+
+    result = migrate_legacy_gearsets(records, MAX_SAVED_GEARSETS)
+
+    assert result.skipped == 1
+    assert result.library.default_id is None

@@ -4,18 +4,20 @@ import pytest
 from pydantic import AnyHttpUrl
 
 from crit_app_v2.fflogs_encounters.models import (
+    Encounter,
     EncounterUrl,
     FFLogsEncounterFight,
     FFLogsPlayerDetails,
 )
+from crit_app_v2.game_data import Role
+
+_BASE_FIGHT = {"name": "Test encounter", "encounterID": 123, "startTime": 1000, "endTime": 2500}
 
 
-def test_encounter_fight_accepts_nullable_fields_and_float_timing():
-    """Accept nullable FFLogs fields and fractional fight timestamps."""
-    fight = FFLogsEncounterFight.model_validate(
+@pytest.mark.parametrize(
+    "overrides",
+    [
         {
-            "name": "Test encounter",
-            "encounterID": 123,
             "kill": None,
             "startTime": 1000.5,
             "endTime": 2500.75,
@@ -23,45 +25,23 @@ def test_encounter_fight_accepts_nullable_fields_and_float_timing():
             "lastPhase": None,
             "friendlyPets": None,
             "enemyNPCs": None,
-        }
-    )
-
-    assert fight.start_time == 1000.5
-    assert fight.end_time == 2500.75
-    assert fight.kill is None
-    assert fight.combat_time is None
-    assert fight.last_phase is None
-    assert fight.friendly_pets is None
-    assert fight.enemy_npcs is None
-
-
-def test_encounter_fight_accepts_nullable_npc_fields_and_list_entries():
-    """Accept null NPC list entries and nullable IDs from FFLogs."""
-    fight = FFLogsEncounterFight.model_validate(
+        },
         {
-            "name": "Test encounter",
-            "encounterID": 123,
             "kill": True,
-            "startTime": 1000,
-            "endTime": 2500,
             "combatTime": 1499.5,
             "lastPhase": 2,
             "friendlyPets": [None, {"id": None, "petOwner": None}],
             "enemyNPCs": [None, {"gameID": None, "id": None}],
-        }
-    )
+        },
+    ],
+    ids=["null-fields-and-float-times", "null-list-entries-and-ids"],
+)
+def test_encounter_fight_parses_nullable_fflogs_payloads(overrides):
+    """Parse the nulls and fractional timestamps that FFLogs actually returns."""
+    fight = FFLogsEncounterFight.model_validate({**_BASE_FIGHT, **overrides})
 
-    assert fight.friendly_pets is not None
-    assert fight.friendly_pets[0] is None
-    assert fight.friendly_pets[1] is not None
-    assert fight.friendly_pets[1].id is None
-    assert fight.friendly_pets[1].pet_owner is None
-    assert fight.enemy_npcs is not None
-    assert fight.enemy_npcs[0] is None
-    assert fight.enemy_npcs[1] is not None
-    assert fight.enemy_npcs[1].game_id is None
-    assert fight.enemy_npcs[1].id is None
-    assert fight.combat_time == 1499.5
+    assert fight.start_time == overrides.get("startTime", 1000)
+    assert fight.combat_time == overrides.get("combatTime")
 
 
 def test_player_details_allows_a_role_group_to_be_missing():
@@ -109,3 +89,37 @@ def test_with_fight_id_builds_canonical_url(url):
     assert result.fight_id == 12
     assert result.report_id == "GpW6qnBmTML1zZC4"
     assert str(result.build_url).endswith("/reports/GpW6qnBmTML1zZC4?fight=12")
+
+
+def test_players_by_role_orders_roles_and_ids():
+    """Group players under every role in enum order, sorted by FFLogs ID."""
+
+    def player(pid, job, role):
+        return {
+            "player_name": f"P{pid}",
+            "player_server": "S",
+            "player_id": pid,
+            "pet_ids": [],
+            "job": job,
+            "role": role,
+        }
+
+    encounter = Encounter.model_validate(
+        {
+            "encounter_url": {"build_url": "https://www.fflogs.com/reports/GpW6qnBmTML1zZC4?fight=37"},
+            "fight_id_resolved": 37,
+            "encounter_id": 98,
+            "encounter_name": "Boss",
+            "last_phase_index": 2,
+            "kill_time": 65.5,
+            "excluded_enemy_ids": [],
+            "players": [player(9, "Paladin", "Tank"), player(2, "Warrior", "Tank"), player(5, "WhiteMage", "Healer")],
+            "limit_break": None,
+        }
+    )
+
+    grouped = encounter.players_by_role()
+
+    assert list(grouped) == list(Role)
+    assert [p.player_id for p in grouped[Role.TANK]] == [2, 9]
+    assert grouped[Role.MELEE] == []

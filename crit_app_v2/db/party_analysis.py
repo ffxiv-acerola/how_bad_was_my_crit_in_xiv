@@ -277,11 +277,11 @@ def unflag_party_report_recompute(analysis_id: str) -> None:
 
         cur.execute(
             """
-        update report
+        update party_report
         set
-            redo_party_report_flag = 0
+            redo_analysis_flag = 0
         where
-            analysis_id = ?
+            party_analysis_id = ?
         """,
             (analysis_id,),
         )

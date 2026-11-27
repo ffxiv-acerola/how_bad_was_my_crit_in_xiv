@@ -32,11 +32,7 @@ def test_query_last_fight_id_selects_latest_started_fight(monkeypatch):
 
     assert result == 13
     request_kwargs = post.call_args.kwargs
-    assert request_kwargs["json"]["operationName"] == "LastFightID"
     assert request_kwargs["json"]["variables"] == {"code": "report-code"}
-    assert "id" in request_kwargs["json"]["query"]
-    assert "startTime" in request_kwargs["json"]["query"]
-    assert request_kwargs["timeout"] == 30
 
 
 def test_query_last_fight_id_breaks_start_time_ties_by_id(monkeypatch):

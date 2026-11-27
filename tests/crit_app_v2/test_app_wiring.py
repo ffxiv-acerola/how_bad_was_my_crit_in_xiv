@@ -1,0 +1,66 @@
+"""Tests for application root structure and callback/layout wiring."""
+
+import dash
+import dash_mantine_components as dmc
+import pytest
+from dash._callback import GLOBAL_CALLBACK_LIST
+from dash.exceptions import PreventUpdate
+
+from crit_app_v2 import app as app_module
+from crit_app_v2.pages import analysis, analysis_history, analytics
+from crit_app_v2.ui.app_shell import navigation_hrefs
+
+
+def _components(root):
+    """Return every Dash component beneath ``root``, including itself."""
+    return list(root._traverse())
+
+
+def test_mantine_provider_wraps_page_container():
+    """Every page renders inside a MantineProvider."""
+    layout = app_module.app.layout
+
+    assert isinstance(layout, dmc.MantineProvider)
+    assert any(component is dash.page_container for component in _components(layout))
+
+
+def test_pages_folder_is_the_v2_package():
+    """The app registers v2 pages, not the legacy ones."""
+    assert app_module.PAGES_FOLDER.parts[-2:] == ("crit_app_v2", "pages")
+    assert "/analysis" in {page["path"] for page in dash.page_registry.values()}
+
+
+def test_root_redirects_to_analysis():
+    """The root path redirects to the analysis page."""
+    assert app_module.redirect_to_analysis("/") == "/analysis"
+
+
+def test_other_paths_are_not_redirected():
+    """Paths other than the root are left alone."""
+    with pytest.raises(PreventUpdate):
+        app_module.redirect_to_analysis("/analysis")
+
+
+def test_every_callback_id_exists_in_the_rendered_layout(app_database):
+    """All static callback Input/Output/State IDs exist in the root or new-analysis layout."""
+    ids = {getattr(c, "id", None) for c in _components(app_module.app.layout)}
+    for page in (analysis, analysis_history, analytics):
+        ids |= {getattr(c, "id", None) for c in _components(page.layout())}
+    declared = set()
+    for spec in GLOBAL_CALLBACK_LIST:
+        for dependency in spec["inputs"] + spec["state"]:
+            declared.add(dependency["id"])
+        output = spec["output"]
+        parts = output[2:-2].split("...") if output.startswith("..") else [output]
+        declared.update(part.rsplit(".", 1)[0] for part in parts)
+
+    static_ids = {i for i in declared if isinstance(i, str) and not i.startswith("{")}
+    assert len(GLOBAL_CALLBACK_LIST) > 10
+    assert static_ids - ids == set()
+
+
+def test_every_static_page_is_reachable_from_the_header():
+    """Each registered page without a path parameter is linked from the header."""
+    paths = {page["path"] for page in dash.page_registry.values() if "<" not in page["path"] and page["path"] != "/404"}
+    assert paths - navigation_hrefs() == set()
+    assert navigation_hrefs() - paths == set()

@@ -22,6 +22,7 @@ def test_encounter_specs_keys_and_values():
     assert len(short_names) == len(set(short_names))
 
 
+@pytest.mark.migration
 def test_encounter_specs_match_legacy_tables():
     """Specs cover the legacy valid encounters with matching levels."""
     from crit_app.job_data.encounter_data import encounter_level, valid_encounters

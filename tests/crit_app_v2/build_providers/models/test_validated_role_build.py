@@ -44,10 +44,12 @@ def test_validated_tank_build_accepts_canonical_boundaries(stat: Stats, boundary
 
 
 @pytest.mark.parametrize("stat", list(Stats), ids=[stat.value for stat in Stats])
-def test_validated_tank_build_rejects_stat_above_canonical_maximum(
+@pytest.mark.parametrize("bound", ["lower", "upper"], ids=["below-minimum", "above-maximum"])
+def test_validated_tank_build_rejects_stat_outside_canonical_range(
     stat: Stats,
+    bound: str,
 ) -> None:
-    """Reject values above each stat's canonical upper limit."""
+    """Reject values just outside each stat's canonical limits."""
     field_name = {
         Stats.MAIN_STAT: "main_stat",
         Stats.DETERMINATION: "determination",
@@ -58,7 +60,8 @@ def test_validated_tank_build_rejects_stat_above_canonical_maximum(
         Stats.TENACITY: "tenacity",
     }[stat]
     values = _stat_values()
-    values[field_name] = STAT_INPUTS[stat].upper + 1
+    limit = STAT_INPUTS[stat]
+    values[field_name] = limit.lower - 1 if bound == "lower" else limit.upper + 1
 
     with pytest.raises(ValidationError, match=f"{stat.value} must be between"):
         ValidatedRoleBuild(

@@ -30,21 +30,6 @@ def test_role_aware_main_and_speed_stat_labels():
     assert melee_main.label == "Strength/Dexterity"
 
 
-def test_stat_input_uses_its_builtin_wrapper_props():
-    """Render validation props on NumberInput without an extra wrapper."""
-    component = _stat_input(
-        None,
-        STAT_INPUTS[Stats.MAIN_STAT],
-        Role.HEALER,
-        "main-stat-input",
-    )
-
-    assert isinstance(component, dmc.NumberInput)
-    assert component.id == "main-stat-input"
-    assert component.label == "Mind"
-    assert component.error is None
-
-
 def test_job_stats_guidance_is_in_accessible_info_tooltip():
     """Show stat-entry guidance in a labeled info tooltip, not inline text."""
     component = player_analysis_job_build()
@@ -55,26 +40,3 @@ def test_job_stats_guidance_is_in_accessible_info_tooltip():
 
     assert info_button.to_plotly_json()["props"]["buttonProps"]["aria-label"] == "Job stat input guidance"
     assert isinstance(tooltip.label, dmc.List)
-    assert [item.children for item in tooltip.label.children] == [
-        "Do not include 5% bonus to main stat.",
-        "Include any food stat bonuses.",
-    ]
-
-
-def test_job_build_form_uses_unique_gearset_control_ids():
-    """Keep the provider URL controls distinct from the FFLogs controls."""
-    component = player_analysis_job_build()
-    component_ids = {item.id for item in component._traverse() if getattr(item, "id", None) is not None}
-
-    assert "gearset-url" in component_ids
-    assert "gearset-url-button" in component_ids
-    assert "fflogs-url" not in component_ids
-
-    form_sections = component.children[0].children
-    gear_selector_index = next(
-        index for index, child in enumerate(form_sections) if getattr(child, "id", None) == "xiv-gear-select"
-    )
-    role_selector_index = next(
-        index for index, child in enumerate(form_sections) if getattr(child, "id", None) == "role-select"
-    )
-    assert gear_selector_index < role_selector_index

@@ -4,61 +4,9 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from pydantic import AnyHttpUrl
 
-from crit_app_v2.analysis.models import PlayerAnalysisStats, PreparedPlayerAnalysis
 from crit_app_v2.analysis.rotation_analysis import rotation_analysis
-from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
-from crit_app_v2.fflogs_encounters.models import (
-    Encounter,
-    EncounterPersonnel,
-    EncounterUrl,
-)
-from crit_app_v2.game_data import STAT_INPUTS, Job, Role, Stats
-
-
-def _prepared(role: Role, job: Job) -> PreparedPlayerAnalysis:
-    """Build a validated analysis fixture for a selected role and job."""
-    player = EncounterPersonnel(
-        player_name="Tester",
-        player_server="Server",
-        player_id=21,
-        pet_ids=[],
-        job=job,
-        role=role,
-    )
-    encounter = Encounter(
-        encounter_url=EncounterUrl(build_url=AnyHttpUrl("https://www.fflogs.com/reports/abcdefghijklmnop?fight=2")),
-        fight_id_resolved=2,
-        encounter_id=93,
-        encounter_name="Encounter",
-        last_phase_index=0,
-        kill_time=100,
-        excluded_enemy_ids=[],
-        players=[player],
-        limit_break=None,
-    )
-    stats = RoleBuildStatsModel(
-        main_stat=STAT_INPUTS[Stats.MAIN_STAT].lower,
-        determination=STAT_INPUTS[Stats.DETERMINATION].lower,
-        speed_stat=STAT_INPUTS[Stats.SPEED_STAT].lower,
-        critical_hit=STAT_INPUTS[Stats.CRITICAL_HIT].lower,
-        direct_hit=STAT_INPUTS[Stats.DIRECT_HIT].lower,
-        weapon_damage=STAT_INPUTS[Stats.WEAPON_DAMAGE].lower,
-        tenacity=(STAT_INPUTS[Stats.TENACITY].lower if role is Role.TANK else None),
-    )
-    player_stats = PlayerAnalysisStats(
-        job=job,
-        build=ValidatedRoleBuild(role=role, stats=stats),
-        party_bonus=1.01,
-    )
-    return PreparedPlayerAnalysis(
-        encounter=encounter,
-        player=player,
-        phase_id=0,
-        encounter_level=100,
-        stats=player_stats,
-    )
+from crit_app_v2.game_data import Job, Role
 
 
 class _FakeJobAnalysis:
@@ -88,6 +36,7 @@ class _FakeJobAnalysis:
 )
 def test_rotation_analysis_dispatches_by_validated_role(
     monkeypatch: pytest.MonkeyPatch,
+    make_prepared,
     role: Role,
     job: Job,
     expected: str,
@@ -109,9 +58,86 @@ def test_rotation_analysis_dispatches_by_validated_role(
         )
     rotation_df = pd.DataFrame({"action": ["test"]})
 
-    result = rotation_analysis(_prepared(role, job), rotation_df, 95.0)
+    result = rotation_analysis(make_prepared(role, job), rotation_df, 95.0)
 
     assert result.role_name == expected
     assert result.rotation_df is rotation_df
     assert result.analysis_time == 95.0
     assert result.rotation_options["action_delta"] == 10
+
+
+_MAIN_STAT_KWARG = {
+    Role.HEALER: "mind",
+    Role.TANK: "strength",
+    Role.MAGICAL_RANGED: "intelligence",
+    Role.MELEE: "main_stat",
+    Role.PHYSICAL_RANGED: "dexterity",
+}
+
+
+@pytest.mark.parametrize(
+    ("role", "job"),
+    [
+        (Role.HEALER, Job.WHITE_MAGE),
+        (Role.TANK, Job.WARRIOR),
+        (Role.MAGICAL_RANGED, Job.BLACK_MAGE),
+        (Role.MELEE, Job.DRAGOON),
+        (Role.PHYSICAL_RANGED, Job.BARD),
+    ],
+    ids=["healer", "tank", "magical-ranged", "melee", "physical-ranged"],
+)
+def test_job_analysis_receives_the_prepared_stats(
+    monkeypatch: pytest.MonkeyPatch, make_prepared, role: Role, job: Job
+) -> None:
+    """Pass the party-bonused main stat, the pre-bonus attack power, delay and level to the analyzer."""
+    import crit_app_v2.analysis.rotation_analysis as module
+
+    captured: list[_FakeJobAnalysis] = []
+
+    def factory(*_args: Any, **kwargs: Any) -> _FakeJobAnalysis:
+        captured.append(_FakeJobAnalysis("fake", **kwargs))
+        return captured[-1]
+
+    for class_name in ("Healer", "Tank", "MagicalRanged", "Melee", "PhysicalRanged"):
+        monkeypatch.setattr(module, class_name, factory)
+    prepared = make_prepared(role, job)
+    stats = prepared.stats
+
+    rotation_analysis(prepared, pd.DataFrame(), 95.0)
+
+    kwargs = captured[0].kwargs
+    assert kwargs[_MAIN_STAT_KWARG[role]] == stats.main_stat
+    assert kwargs["pet_attack_power"] == stats.main_stat_pre_bonus
+    assert kwargs["det"] == stats.determination
+    assert kwargs["weapon_damage"] == stats.weapon_damage
+    assert kwargs["delay"] == stats.delay
+    assert kwargs["level"] == prepared.encounter_level
+    if role is Role.TANK:
+        assert kwargs["tenacity"] == stats.tenacity
+    if role in (Role.HEALER, Role.MAGICAL_RANGED):
+        assert kwargs["strength"] == (stats.secondary_stat or 0)
+
+
+def test_rotation_options_are_passed_through(monkeypatch: pytest.MonkeyPatch, make_prepared) -> None:
+    """Forward the discretization and MGF options to ``attach_rotation``."""
+    import crit_app_v2.analysis.rotation_analysis as module
+
+    monkeypatch.setattr(module, "Melee", lambda *_a, **kwargs: _FakeJobAnalysis("melee", **kwargs))
+
+    result = rotation_analysis(
+        make_prepared(Role.MELEE, Job.DRAGOON),
+        pd.DataFrame(),
+        95.0,
+        rotation_delta=7,
+        rotation_step=0.25,
+        action_delta=3,
+        compute_mgf=True,
+    )
+
+    assert result.rotation_options == {
+        "rotation_delta": 7,
+        "rotation_pdf_step": 0.25,
+        "action_delta": 3,
+        "purge_action_moments": True,
+        "compute_mgf": True,
+    }

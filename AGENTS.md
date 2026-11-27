@@ -247,22 +247,101 @@ trusted source for encounter roster, job, role, pets, or excluded enemies.
 - Prefer `dmc.Container` for page width, `dmc.Paper` for semantic sections,
   `dmc.Grid`/`dmc.GridCol` for responsive field layouts, and
   `dmc.Stack`/`dmc.Group` for spacing and local alignment.
-- Add focused unit tests for strict-model validation, draft form validation,
-  provider parsing, reference-data completeness, domain transformations, and
-  persistence mapping before wiring them into pages.
+
+## Testing
+
+Tests describe behavior this project owns. A reader should be able to tell from
+a test's name and docstring which rule of our code it protects.
+
+### What to test
+
+Test code we wrote, at the boundary where it can fail:
+
+- Custom validators and cross-field invariants (`field_validator`,
+  `model_validator`), including each rejecting case and one accepting case, so a
+  validator that rejects everything cannot pass.
+- Edges of our own models: inclusive boundaries and just-outside values,
+  derived from canonical `STAT_INPUTS` rather than repeated constants.
+- Provider and FFLogs parsing against realistic payloads, including the nulls,
+  missing groups, and float timestamps the external API actually sends. Prefer
+  one parameterized test of several payloads over several near-identical tests.
+- Error classification: every typed error category a function can raise, and
+  that internal detail does not reach user-facing messages.
+- Our own serialization contracts, such as store payloads and pickled blobs,
+  round-tripped through the public save/load functions rather than file names.
+- Persistence mapping and queries, including the not-found and error branches.
+- Server-side trust boundaries: a callback must validate against the server's
+  record, not browser state. Test each rejection path, not just success.
+- Callback logic (branching, `PreventUpdate`, error handling), not component
+  structure.
+
+### What not to test
+
+Do not write tests whose outcome is decided by a library or a declaration:
+
+- Pydantic's own behavior: a required field is required, type coercion,
+  `frozen` immutability, `extra="forbid"`, `str_strip_whitespace`, or a type
+  annotation rejecting `None`. Test a model only through a rule we wrote. A test
+  that "rejects a missing value" usually fails on the type check before any of
+  our code runs.
+- Dash, DMC, SQLite, `pickle`, or standard-library behavior (a component keeps
+  the props it was given, `with sqlite3.Connection` commits).
+- Constants and re-exports: values restating their own definition, or `__all__`
+  mirrors.
+- Implementation details: exact SQL text, table or column counts, request
+  timeouts and headers, GraphQL text, tuple column order, and component child
+  indexes. Assert the behavior, and compare to the shared helper (for example
+  `build_error_message(error)`) rather than re-pinning message text that is
+  already tested once.
+- Rules already enforced and tested by a domain model. A callback or UI test
+  must not re-test stat ranges or Tenacity rules; test only what the adapter
+  adds, such as that an error reaches the correct output.
+
+Before adding a test, check whether a domain test already covers the rule. Test
+each rule once, in the lowest layer that owns it. If two models duplicate a
+rule, consolidate the code instead of testing it twice.
+
+### Structure and fixtures
+
+- Store tests under `tests/`, mirroring the source directory structure. For
+  example, tests for `crit_app_v2/build_providers/models/etro_models.py` belong
+  under `tests/crit_app_v2/build_providers/models/`. Do not add test modules
+  inside application packages.
+- Keep test module basenames unique across test directories; the test
+  directories are not Python packages, so pytest can otherwise import the wrong
+  module. Test modules cannot import from each other; put shared builders in a
+  `conftest.py` fixture.
+- Shared fixtures live in `tests/crit_app_v2/conftest.py` (for example
+  `app_database`, which creates the production schema in a temporary database
+  and points the app at it) or a `conftest.py` in the relevant directory.
+- Database tests use `create_tables` from `crit_app_v2.db.schema` through those
+  fixtures, never a hand-written schema. The schema in `crit_app_v2/db/schema.py`
+  matches the production schema from the legacy `crit_app/db_setup.py` on `main`
+  and is the source of truth.
+- Mock at the module boundary (for example the module's `requests.post` or a
+  page's `load_encounter`), not deeper. Use `pytest.fail` in a stub to assert a
+  step must not be reached.
+- Tests that compare `crit_app_v2` with the legacy `crit_app` must be marked
+  `@pytest.mark.migration` and are deleted after cutover. Run without them with
+  `pytest -m "not migration"`.
+- Dash callbacks are tested by calling the function with explicit keyword
+  arguments, and `ctx` is patched only where a callback branches on it. Avoid
+  walking component trees; prefer one app-wiring test (every static callback
+  ID exists in the layout) over per-component ID assertions. Keep structural
+  assertions only for accessibility and known regressions.
+
+### Conventions
+
 - Give every test function a short docstring describing the behavior or case it
-  covers. Add explicit, brief, human-readable `ids` to every parameterized test
-  case so test output identifies the scenario; for stacked parametrization,
-  provide IDs for each parameter dimension.
-- Parameterize stat-boundary tests from canonical `STAT_INPUTS`; do not repeat
-  stat ranges in test cases.
-- Store tests under `tests/`, mirroring the source code's directory structure.
-  For example, tests for `crit_app_v2/build_providers/models/etro_models.py`
-  belong under `tests/crit_app_v2/build_providers/models/`. Do not add test
-  modules inside application packages.
-- Keep test module basenames unique across test directories unless those
-  directories are Python packages; pytest can otherwise import the wrong test
-  module during collection.
+  covers.
+- Add explicit, brief, human-readable `ids` to every parameterized case; for
+  stacked parametrization, provide IDs for each dimension.
+- Add tests for new strict-model validators, draft validation, provider parsing,
+  reference-data completeness, domain transformations, and persistence mapping
+  before wiring them into pages.
+- Cover error and not-found branches of new public functions, not only the
+  success path. A function with no test for its failure modes is incomplete.
+- A new bug fix starts with a failing test that reproduces it.
 
 ### Code Quality Checks
 

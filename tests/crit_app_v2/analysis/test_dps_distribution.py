@@ -10,6 +10,9 @@ from pydantic import ValidationError
 from crit_app_v2.analysis.dps_distribution import (
     ActionDistribution,
     PlayerDpsDistribution,
+    _reduce_distribution,
+    _validated_array,
+    get_dps_percentile,
 )
 
 
@@ -91,3 +94,61 @@ def test_model_pickle_round_trip_preserves_reduced_fields() -> None:
     assert loaded.model_dump().keys() == model.model_dump().keys()
     assert np.array_equal(loaded.rotation_dps_distribution, model.rotation_dps_distribution)
     assert loaded.unique_actions_distribution["Test Action"].support.shape == (5000,)
+
+
+@pytest.mark.parametrize(
+    ("dps", "expected"),
+    [(100.0, 25.0), (150.0, 75.0), (200.0, 100.0), (1.0, 25.0), (10_000.0, 100.0)],
+    ids=["first-point", "middle", "last-point", "below-support", "above-support"],
+)
+def test_dps_percentile_uses_the_nearest_support_point(dps: float, expected: float) -> None:
+    """Return the cumulative probability at the support point closest to the DPS."""
+    support = np.array([100.0, 150.0, 200.0])
+    density = np.array([0.005, 0.01, 0.005])
+
+    assert get_dps_percentile(dps, density, support) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("density", "support"),
+    [
+        (np.array([0.1, 0.2]), np.array([1.0, 2.0, 3.0])),
+        (np.array([0.1]), np.array([1.0])),
+        (np.array([0.1, 0.2]), np.array([2.0, 1.0])),
+        (np.array([0.1, np.nan]), np.array([1.0, 2.0])),
+    ],
+    ids=["length-mismatch", "single-point", "decreasing-support", "non-finite-density"],
+)
+def test_dps_percentile_rejects_unusable_distributions(density, support) -> None:
+    """Reject distributions that cannot define a percentile."""
+    with pytest.raises(ValueError):
+        get_dps_percentile(100.0, density, support)
+
+
+@pytest.mark.parametrize(
+    "support",
+    [np.array([1.0, 1.0, 2.0]), np.array([3.0, 2.0, 1.0])],
+    ids=["repeated", "decreasing"],
+)
+def test_reduction_requires_strictly_increasing_support(support) -> None:
+    """Reject support values that are not strictly increasing."""
+    with pytest.raises(ValueError, match="increasing"):
+        _reduce_distribution(np.array([0.1, 0.2, 0.3]), support, 2)
+
+
+def test_small_distributions_are_not_resampled() -> None:
+    """Leave arrays at or below the size limit unchanged, as copies."""
+    density = np.array([0.1, 0.2, 0.3])
+    support = np.array([1.0, 2.0, 3.0])
+
+    reduced_density, reduced_support = _reduce_distribution(density, support, 3)
+
+    assert np.array_equal(reduced_density, density) and np.array_equal(reduced_support, support)
+    assert reduced_density is not density
+
+
+@pytest.mark.parametrize("value", [[[1.0, 2.0]], [1.0]], ids=["two-dimensional", "single-value"])
+def test_validated_array_rejects_wrong_shapes(value) -> None:
+    """Reject arrays that are not one-dimensional with at least two values."""
+    with pytest.raises(ValueError):
+        _validated_array(value)

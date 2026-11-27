@@ -74,3 +74,38 @@ def test_typed_access_and_error_records_write_to_database(monkeypatch: pytest.Mo
         "pl-abcdefghijklmnop-7.0.12",
         "analysis failed",
     )
+
+
+def test_repeating_a_player_error_replaces_the_row(app_database, query_database) -> None:
+    """Keep one active row per error ID, holding the latest message."""
+    values = dict(
+        report_id="abcdefghijklmnop",
+        fight_id=7,
+        player_id=12,
+        encounter_id=93,
+        encounter_name="Encounter",
+        phase_id=0,
+        job="WhiteMage",
+        player_name="Player",
+        main_stat_pre_bonus=4000,
+        main_stat=4040,
+        main_stat_type="mind",
+        secondary_stat_pre_bonus=None,
+        secondary_stat=None,
+        secondary_stat_type=None,
+        determination=1500,
+        speed=400,
+        critical_hit=2000,
+        direct_hit=1000,
+        weapon_damage=100,
+        delay=3.44,
+        medication_amount=-1,
+        party_bonus=1.01,
+        traceback="tb",
+    )
+
+    errors.insert_error_player_analysis(errors.PlayerAnalysisErrorRecord(error_message="first", **values))
+    errors.insert_error_player_analysis(errors.PlayerAnalysisErrorRecord(error_message="second", **values))
+
+    rows = query_database("select error_message, error_active, secondary_stat from error_player_analysis")
+    assert rows == [("second", 1, None)]

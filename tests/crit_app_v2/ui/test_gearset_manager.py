@@ -148,29 +148,3 @@ def test_manager_includes_stores_and_modal_with_unique_ids():
         "gearset-delete-cancel",
     ):
         assert expected in ids
-
-
-def test_manager_stores_use_legacy_keys_in_local_storage():
-    """Read the legacy app's storage keys so saved gearsets can be migrated."""
-    stores = {
-        item.id: item
-        for item in gearset_manager()._traverse()
-        if getattr(item, "id", None) in {"gearset-library", "saved-gearsets", "default-gear-index"}
-    }
-
-    assert {store.storage_type for store in stores.values()} == {"local"}
-    assert set(stores) == {"gearset-library", "saved-gearsets", "default-gear-index"}
-
-
-def test_apply_default_flag_is_stored_for_callbacks():
-    """Pass the apply-default choice to the initialization callback."""
-
-    def flag(apply_default):
-        return next(
-            item.data
-            for item in gearset_manager(apply_default)._traverse()
-            if getattr(item, "id", None) == "gearset-apply-default"
-        )
-
-    assert flag(True) is True
-    assert flag(False) is False

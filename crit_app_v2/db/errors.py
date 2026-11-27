@@ -144,7 +144,7 @@ def insert_error_party_analysis(
 
     # format into 8 rows
     rows_to_insert: list[Sequence[Any]] = []
-    error_ts = datetime.datetime.now()
+    error_ts = datetime.datetime.now().isoformat()
 
     for a in range(len(player_name)):
         rows_to_insert.append(
@@ -154,7 +154,7 @@ def insert_error_party_analysis(
                 fight_id,
                 fight_phase,
                 encounter_id,
-                job[a].upper(),
+                job[a],
                 player_name[a],
                 player_id[a],
                 main_stat_no_buff[a],
@@ -166,7 +166,7 @@ def insert_error_party_analysis(
                 crit[a],
                 dh[a],
                 weapon_damage[a],
-                main_stat_multiplier,
+                main_stat_multiplier[a],
                 medication_amt,
                 None if etro_url[a] == "" else etro_url[a],
                 error_message,

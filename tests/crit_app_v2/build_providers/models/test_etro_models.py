@@ -105,3 +105,38 @@ def test_etro_response_requires_integer_values_for_required_stats():
 
     with pytest.raises(ValidationError, match="must be integers"):
         EtroBuildResponse.model_validate(data)
+
+
+def test_etro_response_requires_tenacity_for_tanks():
+    """Reject a Tank response without Tenacity."""
+    data = etro_response(
+        "PLD",
+        {"STR": 6000, "DET": 3000, "SKS": 420, "CRT": 3500, "DH": 1200, "Weapon Damage": 158},
+    )
+
+    with pytest.raises(ValidationError, match="TEN"):
+        EtroBuildResponse.model_validate(data)
+
+
+def test_etro_response_rejects_boolean_stat_values():
+    """Reject booleans even though they are integers in Python."""
+    data = etro_response(
+        "WHM",
+        {"MND": 6000, "DET": True, "SPS": 420, "CRT": 3595, "DH": 1230, "Weapon Damage": 158},
+    )
+
+    with pytest.raises(ValidationError, match="must be integers"):
+        EtroBuildResponse.model_validate(data)
+
+
+@pytest.mark.parametrize("party_bonus", [0, -1.0, float("inf")], ids=["zero", "negative", "infinite"])
+def test_etro_response_requires_a_finite_positive_party_bonus(party_bonus):
+    """Reject party bonuses that would break the main-stat division."""
+    data = etro_response(
+        "WHM",
+        {"MND": 6000, "DET": 3066, "SPS": 420, "CRT": 3595, "DH": 1230, "Weapon Damage": 158},
+    )
+    data["partyBonus"] = party_bonus
+
+    with pytest.raises(ValidationError):
+        EtroBuildResponse.model_validate(data)

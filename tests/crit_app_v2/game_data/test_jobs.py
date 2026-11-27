@@ -27,6 +27,7 @@ def test_job_does_not_resolve_unknown_abbreviation():
         Job("UNKNOWN")
 
 
+@pytest.mark.migration
 def test_icon_glyph_matches_legacy_abbreviations():
     """Icon glyphs match the legacy job-icon font abbreviations."""
     from crit_app.job_data.roles import abbreviated_job_map
