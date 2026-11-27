@@ -4,10 +4,21 @@ from collections.abc import Mapping
 from typing import Literal, Self
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
-from crit_app_v2.build_providers.models import InternalBuild, RoleBuildStatsModel
-from crit_app_v2.game_data import ROLE_SPECS, STAT_INPUTS, Role, Stats
+from crit_app_v2.build_providers.models import (
+    InternalBuild,
+    RoleBuildStatsModel,
+    ValidatedRoleBuild,
+)
+from crit_app_v2.game_data import ROLE_SPECS, Role, Stats
 from crit_app_v2.gearsets.errors import GearsetLimitError, GearsetNotFoundError
 
 MAX_SAVED_GEARSETS = 25
@@ -76,21 +87,11 @@ class SavedGearset(BaseModel):
             If a stat is outside its canonical range, a Tank lacks Tenacity,
             or a non-Tank provides it.
         """
-        requires_tenacity = ROLE_SPECS[self.role].requires_tenacity
-        for stat in Stats:
-            value = getattr(self.stats, stat.value)
-            if stat is Stats.TENACITY and not requires_tenacity:
-                if value is not None:
-                    raise ValueError(f"Tenacity is not valid for {self.role.value}.")
-                continue
-            if value is None:
-                raise ValueError(f"{stat.value} is required for {self.role.value}.")
-            stat_range = STAT_INPUTS[stat]
-            if not stat_range.lower <= value <= stat_range.upper:
-                raise ValueError(
-                    f"{stat.value} must be between {stat_range.lower} - "
-                    f"{stat_range.upper}."
-                )
+        try:
+            ValidatedRoleBuild(role=self.role, stats=self.stats)
+        except ValidationError as error:
+            message = error.errors()[0]["msg"].removeprefix("Value error, ")
+            raise ValueError(message) from error
         return self
 
     @classmethod
@@ -138,6 +139,31 @@ class SavedGearset(BaseModel):
         if gearset_id is not None:
             fields["id"] = gearset_id
         return cls.model_validate(fields)
+
+    def matches_form_values(
+        self, role: Role, stats: Mapping[Stats, int | None]
+    ) -> bool:
+        """Report whether raw form values describe exactly this gearset.
+
+        Parameters
+        ----------
+        role
+            Selected combat role.
+        stats
+            Entered values keyed by statistic; hidden Tenacity is ignored for
+            roles that do not use it.
+
+        Returns
+        -------
+        bool
+            ``True`` when the values are valid and equal this gearset's role and
+            stats; ``False`` for any difference or an incomplete form.
+        """
+        try:
+            candidate = type(self).from_form_values(self.name, role, stats)
+        except ValidationError:
+            return False
+        return candidate.role == self.role and candidate.stats == self.stats
 
     def to_internal_build(self) -> InternalBuild:
         """Convert the gearset to the shared internal-build model.

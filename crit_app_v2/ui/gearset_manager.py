@@ -291,6 +291,34 @@ def _delete_modal() -> dmc.Modal:
     )
 
 
+def _update_modal() -> dmc.Modal:
+    """Create the overwrite-confirmation modal."""
+    return dmc.Modal(
+        [
+            dmc.Stack(
+                [
+                    dmc.Text(id="gearset-update-text"),
+                    dmc.Group(
+                        [
+                            dmc.Button(
+                                "Cancel",
+                                id="gearset-update-cancel",
+                                variant="default",
+                            ),
+                            dmc.Button("Overwrite", id="gearset-update-confirm"),
+                        ],
+                        justify="flex-end",
+                    ),
+                ]
+            )
+        ],
+        id="gearset-update-modal",
+        title="Overwrite gearset?",
+        opened=False,
+        centered=True,
+    )
+
+
 def _stores(apply_default: bool) -> list[dcc.Store]:
     """Create the browser and memory stores backing the manager.
 
@@ -303,6 +331,7 @@ def _stores(apply_default: bool) -> list[dcc.Store]:
         dcc.Store(id="default-gear-index", storage_type="local"),
         dcc.Store(id="selected-gearset-id"),
         dcc.Store(id="gearset-pending-delete"),
+        dcc.Store(id="gearset-pending-update"),
         dcc.Store(id="gearset-apply-default", data=apply_default),
     ]
 
@@ -356,6 +385,7 @@ def gearset_manager(apply_default: bool = True) -> dmc.Stack:
         [
             *_stores(apply_default),
             _delete_modal(),
+            _update_modal(),
             dmc.Accordion(
                 dmc.AccordionItem(
                     [

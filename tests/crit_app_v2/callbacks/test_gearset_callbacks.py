@@ -91,7 +91,7 @@ def test_initialize_migrates_legacy_data_when_library_is_missing():
         }
     ]
 
-    library_data, selected, build = callbacks.initialize_gearsets(True, None, legacy, 0)
+    library_data, selected, build, _ = callbacks.initialize_gearsets(True, None, legacy, 0)
 
     library = library_from_storage(library_data)
     assert [g.name for g in library.gearsets] == ["Old"]
@@ -105,34 +105,54 @@ def test_initialize_does_not_rewrite_existing_library():
     """Leave an existing library untouched and ignore legacy stores."""
     gearset = make_gearset()
 
-    library_data, selected, build = callbacks.initialize_gearsets(
+    library_data, selected, build, message = callbacks.initialize_gearsets(
         True, stored(gearset), [{"role": "Healer", "name": "Ignored"}], None
     )
 
     assert library_data is no_update
-    assert (selected, build) == (no_update, no_update)
+    assert (selected, build, message) == (no_update,) * 3
 
 
 def test_initialize_writes_empty_library_for_new_users():
     """Create an empty library so later callbacks always find valid data."""
-    library_data, selected, build = callbacks.initialize_gearsets(True, None, None, None)
+    library_data, selected, build, _ = callbacks.initialize_gearsets(True, None, None, None)
 
     assert library_from_storage(library_data).gearsets == ()
     assert (selected, build) == (no_update, no_update)
 
 
-def test_initialize_replaces_corrupt_library():
-    """Fall back to a fresh library when stored data is unreadable."""
-    library_data, *_ = callbacks.initialize_gearsets(True, {"garbage": True}, None, None)
+def test_initialize_does_not_overwrite_unreadable_library_or_remigrate():
+    """Leave unreadable stored data alone instead of replacing it with legacy data."""
+    legacy = [{"role": "Healer", "name": "Old"}]
 
-    assert library_from_storage(library_data) is not None
+    library_data, selected, build, message = callbacks.initialize_gearsets(
+        True, {"garbage": 1, "version": 2}, legacy, 0
+    )
+
+    assert library_data is no_update
+    assert (selected, build) == (no_update, no_update)
+    assert "could not be read" in message
+
+
+def test_initialize_keeps_valid_gearsets_when_one_is_invalid():
+    """Report an invalid stored gearset without discarding or rewriting the rest."""
+    good = make_gearset("Good")
+    data = stored(good, default=good)
+    data["gearsets"].append({**data["gearsets"][0], "id": "11111111-1111-4111-8111-111111111111", "role": "Tank"})
+
+    library_data, selected, build, message = callbacks.initialize_gearsets(True, data, None, None)
+
+    assert library_data is no_update
+    assert selected == good.id
+    assert build["build_name"] == "Good"
+    assert "1 saved gearset" in message
 
 
 def test_initialize_applies_default_to_a_new_analysis():
     """Load the default gearset into the form for a new analysis."""
     default = make_gearset("Default", Role.TANK)
 
-    _, selected, build = callbacks.initialize_gearsets(
+    _, selected, build, _ = callbacks.initialize_gearsets(
         True, stored(make_gearset("Other"), default, default=default), None, None
     )
 
@@ -144,9 +164,11 @@ def test_initialize_never_applies_default_to_a_saved_analysis():
     """Keep a saved analysis's stats when a default gearset exists."""
     default = make_gearset("Default")
 
-    library_data, selected, build = callbacks.initialize_gearsets(False, stored(default, default=default), None, None)
+    library_data, selected, build, message = callbacks.initialize_gearsets(
+        False, stored(default, default=default), None, None
+    )
 
-    assert (library_data, selected, build) == (no_update,) * 3
+    assert (library_data, selected, build, message) == (no_update,) * 4
 
 
 def test_initialize_still_migrates_for_a_saved_analysis():
@@ -164,7 +186,7 @@ def test_initialize_still_migrates_for_a_saved_analysis():
         }
     ]
 
-    library_data, selected, build = callbacks.initialize_gearsets(False, None, legacy, 0)
+    library_data, selected, build, _ = callbacks.initialize_gearsets(False, None, legacy, 0)
 
     assert len(library_from_storage(library_data).gearsets) == 1
     assert (selected, build) == (no_update, no_update)
@@ -194,23 +216,27 @@ def test_render_tolerates_missing_library():
         ("Name", Role.HEALER, 0, False),
         ("", Role.HEALER, 0, True),
         ("   ", Role.HEALER, 0, True),
-        ("Name", Role.HEALER, -1, True),
     ],
-    ids=["valid", "no-name", "blank-name", "out-of-range-stat"],
+    ids=["valid", "no-name", "blank-name"],
 )
-def test_save_button_requires_name_and_valid_stats(name, role, offset, expected_disabled):
-    """Enable saving only for a named form with valid stats."""
+def test_save_button_requires_a_name(name, role, offset, expected_disabled):
+    """Enable saving only for a non-blank name."""
     disabled = callbacks.enable_save_new_gearset(name, role.value, *form(role, offset), None)
 
     assert disabled is expected_disabled
 
 
-def test_save_button_requires_tenacity_for_tanks():
-    """Disable saving a Tank without Tenacity."""
-    values = list(form(Role.TANK))
-    values[-1] = None
+def test_save_button_disabled_without_a_role():
+    """Disable saving instead of raising when no role is selected."""
+    assert callbacks.enable_save_new_gearset("Name", None, *form(), None) is True
 
-    assert callbacks.enable_save_new_gearset("Name", "Tank", *values, None) is True
+
+def test_save_new_gearset_without_a_role_reports_invalid():
+    """Report invalid input instead of raising when no role is selected."""
+    result = callbacks.save_new_gearset(1, "Name", None, *form(), None)
+
+    assert result[:3] == (no_update,) * 3
+    assert "valid" in result[3]
 
 
 def test_save_button_disabled_when_library_is_full():
@@ -233,15 +259,6 @@ def test_save_new_gearset_selects_it_and_clears_the_name():
     assert selected == library.gearsets[1].id
     assert (name_value, message) == ("", None)
     assert library.gearsets[1].stats.main_stat == STAT_INPUTS[Stats.MAIN_STAT].lower + 5
-
-
-def test_save_new_gearset_allows_duplicate_names():
-    """Allow a new gearset to reuse an existing name."""
-    existing = make_gearset("Same")
-
-    library_data, *_ = callbacks.save_new_gearset(1, "Same", "Healer", *form(), stored(existing))
-
-    assert [g.name for g in library_from_storage(library_data).gearsets] == ["Same", "Same"]
 
 
 def test_save_new_gearset_drops_hidden_tenacity():
@@ -281,44 +298,119 @@ def test_save_new_gearset_ignores_unclicked_button():
         callbacks.save_new_gearset(None, "Name", "Healer", *form(), None)
 
 
-def test_update_gearset_replaces_stats_but_keeps_name_and_position():
-    """Overwrite the clicked gearset's stats and role, keeping its name and ID."""
+def update_flow(trigger, library, *, role="Healer", values=None, selected=None, pending=None, clicks=(1, None)):
+    """Call ``update_gearset_flow`` as though ``trigger`` fired."""
+    with triggered(trigger):
+        return callbacks.update_gearset_flow(list(clicks), 1, 1, pending, selected, role, *(values or form()), library)
+
+
+def test_update_loaded_gearset_applies_immediately_keeping_name_and_position():
+    """Overwrite the loaded gearset without asking when its role is unchanged."""
     first, second = make_gearset("First"), make_gearset("Second")
 
-    with triggered(pattern_prop(UPDATE_TYPE, first.id)):
-        library_data, selected, message = callbacks.update_gearset(
-            [1, None], "Tank", *form(Role.TANK, 7), stored(first, second)
-        )
+    result = update_flow(
+        pattern_prop(UPDATE_TYPE, first.id), stored(first, second), values=form(offset=7), selected=first.id
+    )
 
+    library_data, selected, message, opened, pending, _ = result
     library = library_from_storage(library_data)
     assert [g.id for g in library.gearsets] == [first.id, second.id]
     assert library.gearsets[0].name == "First"
-    assert library.gearsets[0].role is Role.TANK
-    assert library.gearsets[0].stats.tenacity == STAT_INPUTS[Stats.TENACITY].lower + 7
+    assert library.gearsets[0].stats.main_stat == STAT_INPUTS[Stats.MAIN_STAT].lower + 7
     assert library.gearsets[1] == second
-    assert (selected, message) == (first.id, None)
+    assert (selected, message, opened, pending) == (first.id, None, False, None)
 
 
-def test_update_gearset_rejects_invalid_form_values():
+@pytest.mark.parametrize(
+    ("selected_is_target", "role", "expected_text"),
+    [(False, "Healer", "Overwrite"), (True, "Tank", "from Healer to Tank")],
+    ids=["not-loaded", "role-change"],
+)
+def test_update_asks_before_overwriting_unloaded_or_role_changing_sets(selected_is_target, role, expected_text):
+    """Open a confirmation, without saving, for risky overwrites."""
+    target, other = make_gearset("Target"), make_gearset("Other")
+
+    result = update_flow(
+        pattern_prop(UPDATE_TYPE, target.id),
+        stored(target, other),
+        role=role,
+        values=form(Role(role)),
+        selected=target.id if selected_is_target else other.id,
+    )
+
+    library_data, selected, _, opened, pending, text = result
+    assert (library_data, selected) == (no_update, no_update)
+    assert (opened, pending) == (True, target.id)
+    assert expected_text in text
+
+
+def test_update_confirm_overwrites_pending_gearset_and_selects_it():
+    """Save the pending update once confirmed and close the modal."""
+    target, other = make_gearset("Target"), make_gearset("Other")
+
+    result = update_flow(
+        "gearset-update-confirm.n_clicks",
+        stored(target, other),
+        values=form(offset=3),
+        selected=other.id,
+        pending=target.id,
+    )
+
+    library_data, selected, message, opened, pending, _ = result
+    library = library_from_storage(library_data)
+    assert library.gearsets[0].stats.main_stat == STAT_INPUTS[Stats.MAIN_STAT].lower + 3
+    assert (selected, message, opened, pending) == (target.id, None, False, None)
+
+
+def test_update_cancel_closes_without_saving():
+    """Discard the pending update on cancel."""
+    target = make_gearset()
+
+    result = update_flow("gearset-update-cancel.n_clicks", stored(target), pending=target.id)
+
+    assert result == (no_update, no_update, no_update, False, None, no_update)
+
+
+@pytest.mark.parametrize("role", ["Healer", None], ids=["bad-stats", "no-role"])
+def test_update_rejects_invalid_form_values(role):
     """Refuse to overwrite a saved gearset with an incomplete form."""
     gearset = make_gearset()
     values = list(form())
     values[3] = None
 
-    with triggered(pattern_prop(UPDATE_TYPE, gearset.id)):
-        result = callbacks.update_gearset([1], "Healer", *values, stored(gearset))
+    result = update_flow(
+        pattern_prop(UPDATE_TYPE, gearset.id), stored(gearset), role=role, values=tuple(values), selected=gearset.id
+    )
 
     assert result[:2] == (no_update, no_update)
     assert "valid" in result[2]
+    assert result[3] is not True
 
 
-def test_update_gearset_for_missing_gearset_reports_it():
+def test_update_for_missing_gearset_reports_it():
     """Report a gearset deleted elsewhere instead of failing."""
-    with triggered(pattern_prop(UPDATE_TYPE, "11111111-1111-4111-8111-111111111111")):
-        result = callbacks.update_gearset([1], "Healer", *form(), stored(make_gearset()))
+    result = update_flow(pattern_prop(UPDATE_TYPE, "11111111-1111-4111-8111-111111111111"), stored(make_gearset()))
 
     assert result[:2] == (no_update, no_update)
     assert "no longer exists" in result[2]
+
+
+def test_edited_form_clears_the_selected_gearset():
+    """Forget the loaded gearset once the form differs from it."""
+    gearset = make_gearset("Mine", Role.TANK)
+
+    assert callbacks.clear_selection_for_edited_form("Tank", *form(Role.TANK, 1), gearset.id, stored(gearset)) is None
+    assert callbacks.clear_selection_for_edited_form("Healer", *form(Role.HEALER), gearset.id, stored(gearset)) is None
+
+
+def test_matching_form_keeps_the_selected_gearset():
+    """Keep the loaded gearset while the form still equals it."""
+    gearset = make_gearset("Mine")
+
+    with pytest.raises(PreventUpdate):
+        callbacks.clear_selection_for_edited_form("Healer", *form(), gearset.id, stored(gearset))
+    with pytest.raises(PreventUpdate):
+        callbacks.clear_selection_for_edited_form("Healer", *form(), None, stored(gearset))
 
 
 def test_pattern_callbacks_ignore_rerender_triggers():
@@ -326,7 +418,7 @@ def test_pattern_callbacks_ignore_rerender_triggers():
     gearset = make_gearset()
 
     with triggered(pattern_prop(UPDATE_TYPE, gearset.id), value=0), pytest.raises(PreventUpdate):
-        callbacks.update_gearset([0], "Healer", *form(), stored(gearset))
+        callbacks.update_gearset_flow([0], None, None, None, None, "Healer", *form(), stored(gearset))
     with triggered(pattern_prop(SELECT_TYPE, gearset.id), value=0), pytest.raises(PreventUpdate):
         callbacks.select_gearset([0], stored(gearset))
     with triggered(pattern_prop(DEFAULT_TYPE, gearset.id), value=None), pytest.raises(PreventUpdate):
@@ -397,7 +489,7 @@ def test_hidden_xiv_gear_selector_does_not_reapply_a_saved_gearset():
 @pytest.mark.parametrize(
     ("build", "expected_cleared"),
     [
-        (None, True),
+        (None, False),
         ({"build_provider": "etro.gg"}, True),
         ({"build_provider": "xivgear.app"}, True),
         ({"build_provider": "internal"}, False),

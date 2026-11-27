@@ -13,8 +13,8 @@ from crit_app_v2.gearsets import (
     GearsetLibraryError,
     GearsetLimitError,
     SavedGearset,
-    library_from_storage,
     library_to_storage,
+    load_library_from_storage,
     migrate_legacy_gearsets,
 )
 from crit_app_v2.ui.gearset_manager import (
@@ -48,6 +48,14 @@ _FORM_STATE = (
 _INVALID_STATS_MESSAGE = "Enter valid values for every stat before saving."
 _LIMIT_MESSAGE = f"You can save up to {MAX_SAVED_GEARSETS} gearsets. Delete one first."
 _MISSING_MESSAGE = "That gearset no longer exists."
+_UNREADABLE_MESSAGE = (
+    "Your saved gearsets could not be read. They are left untouched until you "
+    "change your gearsets."
+)
+_SKIPPED_MESSAGE = (
+    "{count} saved gearset(s) are no longer valid and were ignored. They are "
+    "removed the next time you change your gearsets."
+)
 
 
 def _library(data: object) -> GearsetLibrary:
@@ -61,9 +69,18 @@ def _library(data: object) -> GearsetLibrary:
     Returns
     -------
     GearsetLibrary
-        The stored library, or an empty one.
+        The valid gearsets in the stored library, or an empty one.
     """
-    return library_from_storage(data) or GearsetLibrary()
+    result = load_library_from_storage(data)
+    return result.library if result else GearsetLibrary()
+
+
+def _parse_role(value: object) -> Role | None:
+    """Parse the role-select value, returning ``None`` when it is blank."""
+    try:
+        return Role(value)
+    except ValueError:
+        return None
 
 
 def _form_stats(values: tuple[int | None, ...]) -> dict[Stats, int | None]:
@@ -115,6 +132,7 @@ def _persist(library: GearsetLibrary) -> dict[str, object]:
     Output("gearset-library", "data"),
     Output("selected-gearset-id", "data"),
     Output("loaded-job-build", "data", allow_duplicate=True),
+    Output("gearset-message", "children", allow_duplicate=True),
     Input("gearset-apply-default", "data"),
     State("gearset-library", "data"),
     State("saved-gearsets", "data"),
@@ -129,22 +147,34 @@ def initialize_gearsets(
 ):
     """Migrate legacy gearsets once and load the default into the form.
 
-    The default is only applied when ``apply_default`` is true, so a saved
-    analysis never has its stats overwritten.
+    Migration runs only when no library has ever been stored; stored data that
+    is unreadable or partly invalid is never overwritten here. The default is
+    only applied when ``apply_default`` is true, so a saved analysis never has
+    its stats overwritten.
     """
-    library = library_from_storage(stored_library)
     library_output = no_update
-    if library is None:
+    message = no_update
+    if stored_library is None:
         library = migrate_legacy_gearsets(legacy_gearsets, legacy_default_index).library
         library_output = _persist(library)
+    else:
+        result = load_library_from_storage(stored_library)
+        if result is None:
+            library = GearsetLibrary()
+            message = _UNREADABLE_MESSAGE
+        else:
+            library = result.library
+            if result.skipped:
+                message = _SKIPPED_MESSAGE.format(count=result.skipped)
 
     default = library.default_gearset if apply_default else None
     if default is None:
-        return library_output, no_update, no_update
+        return library_output, no_update, no_update, message
     return (
         library_output,
         default.id,
         default.to_internal_build().model_dump(mode="json"),
+        message,
     )
 
 
@@ -183,8 +213,11 @@ def enable_save_new_gearset(name: str | None, role: str, *values):
         return True
     if len(_library(stored_library).gearsets) >= MAX_SAVED_GEARSETS:
         return True
+    parsed_role = _parse_role(role)
+    if parsed_role is None:
+        return True
     return not validate_job_stats_form(
-        Role(role), _form_stats(tuple(stat_values))
+        parsed_role, _form_stats(tuple(stat_values))
     ).is_valid
 
 
@@ -204,9 +237,12 @@ def save_new_gearset(n_clicks: int | None, name: str | None, role: str, *values)
     if not n_clicks:
         raise PreventUpdate
     *stat_values, stored_library = values
+    parsed_role = _parse_role(role)
+    if parsed_role is None:
+        return no_update, no_update, no_update, _INVALID_STATS_MESSAGE
     try:
         gearset = SavedGearset.from_form_values(
-            name, Role(role), _form_stats(tuple(stat_values))
+            name, parsed_role, _form_stats(tuple(stat_values))
         )
         library = _library(stored_library).add(gearset)
     except ValidationError:
@@ -220,31 +256,91 @@ def save_new_gearset(n_clicks: int | None, name: str | None, role: str, *values)
     Output("gearset-library", "data", allow_duplicate=True),
     Output("selected-gearset-id", "data", allow_duplicate=True),
     Output("gearset-message", "children", allow_duplicate=True),
+    Output("gearset-update-modal", "opened"),
+    Output("gearset-pending-update", "data"),
+    Output("gearset-update-text", "children"),
     Input({"type": UPDATE_TYPE, "gearset_id": ALL}, "n_clicks"),
+    Input("gearset-update-confirm", "n_clicks"),
+    Input("gearset-update-cancel", "n_clicks"),
+    State("gearset-pending-update", "data"),
+    State("selected-gearset-id", "data"),
     *_FORM_STATE,
     State("gearset-library", "data"),
     prevent_initial_call=True,
 )
-def update_gearset(_n_clicks: list[int | None], role: str, *values):
-    """Overwrite a saved gearset's role and stats with the form's values."""
-    gearset_id = _clicked_gearset_id(UPDATE_TYPE)
-    if gearset_id is None:
-        raise PreventUpdate
+def update_gearset_flow(
+    _update_clicks: list[int | None],
+    confirm_clicks: int | None,
+    cancel_clicks: int | None,
+    pending_id: str | None,
+    selected_id: str | None,
+    role: str,
+    *values,
+):
+    """Overwrite a saved gearset with the form's values.
+
+    Updating the loaded gearset without changing its role happens immediately;
+    updating any other gearset, or changing a gearset's role, asks first.
+    """
     *stat_values, stored_library = values
     library = _library(stored_library)
-    existing = library.get(gearset_id)
-    if existing is None:
-        return no_update, no_update, _MISSING_MESSAGE
-    try:
-        updated = SavedGearset.from_form_values(
-            existing.name,
-            Role(role),
-            _form_stats(tuple(stat_values)),
-            gearset_id=existing.id,
+    unchanged = (no_update,) * 3
+    close = (*unchanged, False, None, no_update)
+
+    def build(gearset_id: str):
+        existing = library.get(gearset_id)
+        parsed_role = _parse_role(role)
+        if existing is None or parsed_role is None:
+            return existing, None
+        try:
+            return existing, SavedGearset.from_form_values(
+                existing.name,
+                parsed_role,
+                _form_stats(tuple(stat_values)),
+                gearset_id=existing.id,
+            )
+        except ValidationError:
+            return existing, None
+
+    def save(updated: SavedGearset):
+        return (
+            _persist(library.replace(updated)),
+            updated.id,
+            None,
+            False,
+            None,
+            no_update,
         )
-    except ValidationError:
-        return no_update, no_update, _INVALID_STATS_MESSAGE
-    return _persist(library.replace(updated)), updated.id, None
+
+    requested_id = _clicked_gearset_id(UPDATE_TYPE)
+    if requested_id is not None:
+        existing, updated = build(requested_id)
+        if existing is None:
+            return no_update, no_update, _MISSING_MESSAGE, *close[3:]
+        if updated is None:
+            return no_update, no_update, _INVALID_STATS_MESSAGE, *close[3:]
+        if existing.id == selected_id and existing.role == updated.role:
+            return save(updated)
+        text = f'Overwrite "{existing.name}" with the stats in the form?'
+        if existing.role != updated.role:
+            text += (
+                f" This changes its role from {existing.role.value} to "
+                f"{updated.role.value}."
+            )
+        return no_update, no_update, None, True, requested_id, text
+
+    if ctx.triggered_id == "gearset-update-cancel" and cancel_clicks:
+        return close
+    if ctx.triggered_id == "gearset-update-confirm" and confirm_clicks:
+        if pending_id is None:
+            return close
+        existing, updated = build(pending_id)
+        if existing is None:
+            return no_update, no_update, _MISSING_MESSAGE, *close[3:]
+        if updated is None:
+            return no_update, no_update, _INVALID_STATS_MESSAGE, *close[3:]
+        return save(updated)
+    raise PreventUpdate
 
 
 @callback(
@@ -278,8 +374,38 @@ def clear_selection_for_provider_build(
     build_data: dict[str, object] | None, _sheet_index
 ):
     """Forget the selected gearset once a provider build takes over the form."""
-    if build_data and build_data.get("build_provider") == BuildProvider.INTERNAL:
+    if not build_data or build_data.get("build_provider") == BuildProvider.INTERNAL:
         return no_update
+    return None
+
+
+@callback(
+    Output("selected-gearset-id", "data", allow_duplicate=True),
+    Input("role-select", "value"),
+    Input("main-stat-input", "value"),
+    Input("determination-stat-input", "value"),
+    Input("speed-stat-input", "value"),
+    Input("critical-hit-stat-input", "value"),
+    Input("direct-hit-stat-input", "value"),
+    Input("weapon-damage-stat-input", "value"),
+    Input("tenacity-stat-input", "value"),
+    State("selected-gearset-id", "data"),
+    State("gearset-library", "data"),
+    prevent_initial_call=True,
+)
+def clear_selection_for_edited_form(role: str, *values):
+    """Forget the selected gearset once the form no longer matches it."""
+    *stat_values, selected_id, stored_library = values
+    if selected_id is None:
+        raise PreventUpdate
+    gearset = _library(stored_library).get(selected_id)
+    parsed_role = _parse_role(role)
+    if (
+        gearset is not None
+        and parsed_role is not None
+        and gearset.matches_form_values(parsed_role, _form_stats(tuple(stat_values)))
+    ):
+        raise PreventUpdate
     return None
 
 

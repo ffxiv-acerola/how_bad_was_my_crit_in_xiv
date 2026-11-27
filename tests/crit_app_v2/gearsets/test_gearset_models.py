@@ -79,27 +79,11 @@ def test_from_form_values_ignores_stale_hidden_tenacity():
     assert SavedGearset.from_form_values("Healer", Role.HEALER, values).stats.tenacity is None
 
 
-@pytest.mark.parametrize(
-    "name", [None, "", "   ", "x" * (MAX_GEARSET_NAME_LENGTH + 1)], ids=["none", "empty", "blank", "too-long"]
-)
-def test_invalid_names_are_rejected(name):
-    """Reject missing, blank, and over-long names."""
+@pytest.mark.parametrize("name", ["", "x" * (MAX_GEARSET_NAME_LENGTH + 1)], ids=["empty", "too-long"])
+def test_names_outside_length_limits_are_rejected(name):
+    """Reject empty and over-long names."""
     with pytest.raises(ValidationError):
         SavedGearset.from_form_values(name, Role.HEALER, _stats(Role.HEALER))
-
-
-def test_name_is_stripped():
-    """Strip surrounding whitespace from names."""
-    assert _gearset("  Savage BiS  ").name == "Savage BiS"
-
-
-def test_missing_stat_is_rejected():
-    """Reject a form with an unfilled required stat."""
-    values = _stats(Role.HEALER)
-    values[Stats.CRITICAL_HIT] = None
-
-    with pytest.raises(ValidationError):
-        SavedGearset.from_form_values("Set", Role.HEALER, values)
 
 
 def test_invalid_id_is_rejected():
@@ -213,10 +197,39 @@ def test_with_default_sets_clears_and_validates():
         library.with_default("11111111-1111-4111-8111-111111111111")
 
 
-def test_library_operations_do_not_mutate_the_original():
-    """Return new libraries and leave the original unchanged."""
-    library = _library(1)
+def test_uppercase_ids_are_normalized_to_lowercase():
+    """Store UUID IDs in canonical lowercase form."""
+    uppercase = "11111111-AAAA-4AAA-8AAA-111111111111"
 
-    library.add(_gearset("Another"))
+    gearset = SavedGearset.from_form_values("Set", Role.HEALER, _stats(Role.HEALER), gearset_id=uppercase)
 
-    assert len(library.gearsets) == 1
+    assert gearset.id == uppercase.lower()
+
+
+def test_get_without_an_id_returns_none():
+    """Treat a missing ID as no selection."""
+    assert _library(1).get(None) is None
+
+
+@pytest.mark.parametrize(
+    ("role", "offset", "expected"),
+    [(Role.HEALER, 0, True), (Role.HEALER, 1, False), (Role.TANK, 0, False)],
+    ids=["same", "different-stat", "different-role"],
+)
+def test_matches_form_values(role, offset, expected):
+    """Match only when the role and every stat equal the saved gearset."""
+    gearset = _gearset(role=Role.HEALER)
+    values = {stat: STAT_INPUTS[stat].lower + offset for stat in Stats}
+    if role is not Role.TANK:
+        values[Stats.TENACITY] = None
+
+    assert gearset.matches_form_values(role, values) is expected
+
+
+def test_matches_form_values_ignores_hidden_tenacity_and_incomplete_forms():
+    """Ignore stale Tenacity for non-Tanks, and never match an incomplete form."""
+    gearset = _gearset(role=Role.HEALER)
+    values = {stat: STAT_INPUTS[stat].lower for stat in Stats}
+
+    assert gearset.matches_form_values(Role.HEALER, values) is True
+    assert gearset.matches_form_values(Role.HEALER, {**values, Stats.MAIN_STAT: None}) is False

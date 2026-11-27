@@ -8,7 +8,12 @@ from .models import (
     GearsetLibrary,
     SavedGearset,
 )
-from .storage import library_from_storage, library_to_storage
+from .storage import (
+    LibraryLoadResult,
+    library_from_storage,
+    library_to_storage,
+    load_library_from_storage,
+)
 
 __all__ = [
     "MAX_GEARSET_NAME_LENGTH",
@@ -18,8 +23,10 @@ __all__ = [
     "GearsetLimitError",
     "GearsetNotFoundError",
     "LegacyMigrationResult",
+    "LibraryLoadResult",
     "SavedGearset",
     "library_from_storage",
     "library_to_storage",
+    "load_library_from_storage",
     "migrate_legacy_gearsets",
 ]
