@@ -23,6 +23,12 @@ from crit_app_v2.analysis.player_analysis import (
 )
 from crit_app_v2.analysis.rotation_analysis import rotation_analysis
 from crit_app_v2.analysis.rotation_table import build_rotation_table
+from crit_app_v2.analysis.saved_player_analysis import load_saved_player_analysis
+from crit_app_v2.analysis_history import (
+    build_player_history_record,
+    history_from_storage,
+    history_to_storage,
+)
 from crit_app_v2.build_providers import (
     BuildProvider,
     BuildProviderError,
@@ -33,6 +39,7 @@ from crit_app_v2.build_providers.build_dispatch import (
     load_job_build,
     validate_job_build_url,
 )
+from crit_app_v2.build_providers.saved_url import saved_build_url
 
 # Imported for its callback registrations.
 from crit_app_v2.callbacks import gearsets as _gearset_callbacks  # noqa: F401
@@ -77,24 +84,104 @@ from crit_app_v2.ui.fflogs_encounter import (
 from crit_app_v2.ui.fflogs_errors import fflogs_error_message
 from crit_app_v2.ui.job_stats import player_analysis_job_build
 
-dash.register_page(__name__, path="/analysis")
+dash.register_page(__name__, path="/analysis", path_template="/analysis/<analysis_id>")
 
 
-def layout():
-    """Render the initial player-analysis job-stats form."""
+def layout(analysis_id: str | None = None, **_kwargs: object):
+    """Render a new analysis form or load a previously saved analysis."""
+    if analysis_id is not None:
+        try:
+            saved = load_saved_player_analysis(analysis_id)
+        except Exception as error:
+            return dmc.Container(
+                dmc.Alert(
+                    f"Unable to load player analysis: {error}",
+                    color="red",
+                    title="Analysis unavailable",
+                ),
+                size="xl",
+                py="xl",
+            )
+        if saved is None:
+            return dmc.Container(
+                dmc.Stack(
+                    [
+                        dmc.Title("404 Not Found"),
+                        dmc.Text("This analysis link does not exist."),
+                        dmc.Anchor("Return home", href="/"),
+                    ]
+                ),
+                size="xl",
+                py="xl",
+            )
+        prepared = saved.prepared
+        stats = prepared.stats
+        record = saved.record
+        update_access_table(
+            PlayerAnalysisAccess(
+                analysis_id=analysis_id, access_datetime=datetime.datetime.now()
+            )
+        )
+        return dmc.Container(
+            dmc.Stack(
+                [
+                    player_analysis_job_build(
+                        job_build_url=saved_build_url(
+                            record.job_build_id, record.job_build_provider
+                        ),
+                        role=stats.role,
+                        main_stat=stats.main_stat_pre_bonus,
+                        tenacity=stats.tenacity,
+                        determination=stats.determination,
+                        speed_stat=stats.speed_stat,
+                        critical_hit=stats.critical_hit,
+                        direct_hit=stats.direct_hit,
+                        weapon_damage=stats.weapon_damage,
+                        apply_default_gearset=False,
+                    ),
+                    fflogs_encounter_card(
+                        prepared.encounter,
+                        stats.role,
+                        prepared.phase_id,
+                        str(prepared.player.player_id),
+                    ),
+                    dmc.Paper(
+                        dmc.Stack(
+                            [
+                                dmc.Title(
+                                    f"Results for {prepared.player.player_name}",
+                                    order=2,
+                                ),
+                                dmc.Text("Rotation results will appear here."),
+                                dmc.Text("Action results will appear here."),
+                                dmc.Group(
+                                    [
+                                        dmc.Anchor(
+                                            "Analysis link",
+                                            href=f"/analysis/{analysis_id}",
+                                        ),
+                                        dmc.Anchor(
+                                            "View on XIV Analysis",
+                                            href=f"https://xivanalysis.com/fflogs/{record.report_id}/{record.fight_id}/{prepared.player.player_id}",
+                                            target="_blank",
+                                        ),
+                                    ]
+                                ),
+                            ]
+                        ),
+                        withBorder=True,
+                        shadow="sm",
+                        radius="md",
+                        p="xl",
+                    ),
+                ]
+            ),
+            size="xl",
+            py="xl",
+        )
     return dmc.Container(
         [
-            player_analysis_job_build(
-                # "hello",
-                # Role("Tank"),
-                # 4000,
-                # 800,
-                # 3000,
-                # 500,
-                # 3000,
-                # 2000,
-                # 190,
-            ),
+            player_analysis_job_build(),
             dmc.Space(),
             fflogs_encounter_card(),
         ],
@@ -389,6 +476,7 @@ def restrict_players_to_role(
 @callback(
     Output("url", "pathname", allow_duplicate=True),
     Output("player-analysis-feedback", "children"),
+    Output("analysis-history-v2", "data", allow_duplicate=True),
     Input("player-analyze-button", "n_clicks"),
     State("role-select", "value"),
     State("main-stat-input", "value"),
@@ -402,6 +490,7 @@ def restrict_players_to_role(
     State("fflogs-url", "value"),
     State("phase-select", "value"),
     State("player-select", "value"),
+    State("analysis-history-v2", "data"),
     prevent_initial_call=True,
 )
 def analyze_and_register_rotation(
@@ -418,11 +507,11 @@ def analyze_and_register_rotation(
     raw_fflogs_url: str | None,
     selected_phase: str | list[str] | None,
     selected_player_id: str | None,
-) -> tuple[Any, str]:
-    """Validate player-analysis inputs and resolve prior analyses.
+    analysis_history: list[dict[str, Any]] | None = None,
+) -> tuple[Any, str, Any]:
+    """Validate, compute, and persist a player analysis or reuse a prior one.
 
-    This callback intentionally stops immediately before rotation analysis;
-    rotation construction and its error handling remain a separate step.
+    A new analysis is also recorded in the browser-local analysis history.
     """
 
     # Very long pre-flight check server-side
@@ -431,16 +520,20 @@ def analyze_and_register_rotation(
     if n_clicks is None:
         raise PreventUpdate
     if not selected_player_id:
-        return no_update, "No player selected."
+        return no_update, "No player selected.", no_update
     if not encounter_data or not raw_fflogs_url or not raw_fflogs_url.strip():
-        return no_update, "Please submit an FFLogs URL and select a player."
+        return no_update, "Please submit an FFLogs URL and select a player.", no_update
 
     # Check that the encounter data stored client side still validates
     try:
         stored_encounter = Encounter.model_validate(encounter_data)
         input_url = EncounterUrl(build_url=AnyHttpUrl(raw_fflogs_url.strip()))
     except (ValidationError, ValueError, TypeError):
-        return no_update, "Please resubmit the FFLogs URL; the encounter changed."
+        return (
+            no_update,
+            "Please resubmit the FFLogs URL; the encounter changed.",
+            no_update,
+        )
 
     # A successful load replaces fight=last with the resolved numeric ID.
     # Any later URL edit may leave the selectors stale, so require a resubmit.
@@ -451,7 +544,11 @@ def analyze_and_register_rotation(
         or input_url.report_id != stored_encounter.encounter_url.report_id
         or input_url.fight_id != stored_encounter.fight_id_resolved
     ):
-        return no_update, "Please resubmit the FFLogs URL; the encounter changed."
+        return (
+            no_update,
+            "Please resubmit the FFLogs URL; the encounter changed.",
+            no_update,
+        )
 
     # At this point all of the client-side data is likely unchanged
     # and is valid encounter information which should have been saved to the DB.
@@ -465,12 +562,14 @@ def analyze_and_register_rotation(
         return (
             no_update,
             "Please resubmit the FFLogs URL; the encounter is unavailable.",
+            no_update,
         )
 
     if encounter is None or not is_player_analyzeable(encounter.encounter_id):
         return (
             no_update,
             "Please resubmit the FFLogs URL; the encounter is unavailable.",
+            no_update,
         )
 
     # Validate player selection
@@ -478,24 +577,24 @@ def analyze_and_register_rotation(
         player_id = int(selected_player_id)
         role = Role(selected_role)
     except (ValueError, TypeError):
-        return no_update, "Please select a player in the selected role."
+        return no_update, "Please select a player in the selected role.", no_update
 
     player = next(
         (person for person in encounter.players if person.player_id == player_id), None
     )
     if player is None or player.role is not role:
-        return no_update, "Please select a player in the selected role."
+        return no_update, "Please select a player in the selected role.", no_update
 
     if isinstance(selected_phase, list):
         selected_phase = selected_phase[0] if selected_phase else None
     try:
         phase_id = int(selected_phase) if selected_phase is not None else 0
     except (TypeError, ValueError):
-        return no_update, "Select a valid fight phase."
+        return no_update, "Select a valid fight phase.", no_update
 
     # Ensure phase information is correct
     if phase_id < 0:
-        return no_update, "Select a valid fight phase."
+        return no_update, "Select a valid fight phase.", no_update
     phase_id = correct_final_phase(phase_id, encounter.last_phase_index)
     allowed_phases = {
         option.value
@@ -504,7 +603,7 @@ def analyze_and_register_rotation(
         )
     }
     if phase_id not in allowed_phases:
-        return no_update, "Select a valid fight phase."
+        return no_update, "Select a valid fight phase.", no_update
 
     # Server-side validation on the job build stats
     try:
@@ -530,12 +629,17 @@ def analyze_and_register_rotation(
         return (
             no_update,
             "The selected role and job stats are invalid. Review the build.",
+            no_update,
         )
 
     # Encounter validation
     encounter_spec = get_encounter_spec(encounter.encounter_id)
     if encounter_spec is None:
-        return no_update, "This encounter is not supported for player analysis."
+        return (
+            no_update,
+            "This encounter is not supported for player analysis.",
+            no_update,
+        )
     try:
         prepared_analysis = PreparedPlayerAnalysis(
             encounter=encounter,
@@ -545,11 +649,15 @@ def analyze_and_register_rotation(
             stats=stats,
         )
     except ValidationError:
-        return no_update, "The selected player and encounter data are inconsistent."
+        return (
+            no_update,
+            "The selected player and encounter data are inconsistent.",
+            no_update,
+        )
 
     # See if the analysis has been done before
-    # Redirect if it has been and isn't flagged for a recalc
-    prior_analysis_id, needs_recalculation = search_prior_player_analyses(
+    # Saved-page loading handles any required recalculation under the same ID.
+    prior_analysis_id, _needs_recalculation = search_prior_player_analyses(
         prepared_analysis.encounter.encounter_url.report_id,
         prepared_analysis.encounter.fight_id_resolved,
         prepared_analysis.phase_id,
@@ -564,8 +672,8 @@ def analyze_and_register_rotation(
         prepared_analysis.stats.weapon_damage,
         prepared_analysis.stats.delay,
     )
-    if prior_analysis_id is not None and not needs_recalculation:
-        return f"/analysis/{prior_analysis_id}", ""
+    if prior_analysis_id is not None:
+        return f"/analysis/{prior_analysis_id}", "", no_update
 
     try:
         rotation = build_rotation_table(prepared_analysis)
@@ -617,18 +725,26 @@ def analyze_and_register_rotation(
             party_bonus=prepared_analysis.stats.party_bonus,
         )
 
+        history_record = build_player_history_record(
+            analysis_id=analysis_id,
+            analysis_datetime=analysis_datetime,
+            log_datetime=datetime.datetime.fromtimestamp(
+                rotation.fight_start_time / 1000
+            ),
+            encounter_id=prepared_analysis.encounter.encounter_id,
+            phase_id=prepared_analysis.phase_id,
+            kill_time=rotation.fight_dps_time,
+            job=prepared_analysis.player.job,
+            player_name=prepared_analysis.player.player_name,
+            percentile=percentile,
+        )
+
         save_player_analysis_blobs(analysis_id, rotation, distribution)
         update_report_table(record)
         update_player_analysis_creation_table(
             PlayerAnalysisCreationRecord(
                 analysis_id=analysis_id,
                 creation_ts=analysis_datetime,
-            )
-        )
-        update_access_table(
-            PlayerAnalysisAccess(
-                analysis_id=analysis_id,
-                access_datetime=analysis_datetime,
             )
         )
     except Exception as error:
@@ -664,7 +780,15 @@ def analyze_and_register_rotation(
             return (
                 no_update,
                 f"Player analysis failed: {error}. Error logging failed: {logging_error}",
+                no_update,
             )
-        return no_update, f"Player analysis failed: {error}"
+        return no_update, f"Player analysis failed: {error}", no_update
 
-    return f"/analysis/{analysis_id}", f"Analysis complete ({percentile:.1%})."
+    history = history_to_storage(
+        history_from_storage(analysis_history).upsert(history_record)
+    )
+    return (
+        f"/analysis/{analysis_id}",
+        f"Analysis complete ({percentile:.1%}).",
+        history,
+    )

@@ -1,5 +1,12 @@
 """Framework-independent encounter reference data."""
 
+from .compatibility import (
+    CONTENT_TYPE_ORDER,
+    UNSUPPORTED_CONTENT,
+    Expansion,
+    expansion_for_level,
+    supported_encounters_by_expansion,
+)
 from .exclusions import (
     EXCLUDED_ENEMY_ID_SPEC,
     ExcludedEnemyIDs,
@@ -16,6 +23,11 @@ from .specs import (
 )
 
 __all__ = [
+    "CONTENT_TYPE_ORDER",
+    "UNSUPPORTED_CONTENT",
+    "Expansion",
+    "expansion_for_level",
+    "supported_encounters_by_expansion",
     "ENCOUNTER_PHASES",
     "ENCOUNTER_SPECS",
     "EXCLUDED_ENEMY_ID_SPEC",

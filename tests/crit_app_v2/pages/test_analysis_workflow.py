@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from pydantic import AnyHttpUrl
 
+from crit_app_v2.analysis_history import history_from_storage
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
     EncounterPersonnel,
@@ -20,6 +21,7 @@ from crit_app_v2.ui.fflogs_encounter import encounter_to_store
 with patch("dash.register_page"):
     from crit_app_v2.pages.analysis import (
         analyze_and_register_rotation,
+        layout,
         load_encounter_from_url,
     )
 
@@ -125,34 +127,33 @@ def test_analysis_callback_completes_rotation_and_persists_result(
     monkeypatch.setattr("crit_app_v2.pages.analysis.save_player_analysis_blobs", lambda *args: None)
     monkeypatch.setattr("crit_app_v2.pages.analysis.update_report_table", saved_records.append)
     monkeypatch.setattr("crit_app_v2.pages.analysis.update_player_analysis_creation_table", lambda _record: None)
-    accesses = []
-    monkeypatch.setattr("crit_app_v2.pages.analysis.update_access_table", accesses.append)
     monkeypatch.setattr("crit_app_v2.pages.analysis.uuid4", lambda: "new-id")
 
     result = _analyze(encounter)
 
-    assert result == (
-        "/analysis/new-id",
-        "Analysis complete (10.0%).",
-    )
+    assert result[:2] == ("/analysis/new-id", "Analysis complete (10.0%).")
+    history = history_from_storage(result[2])
+    assert [(r.analysis_id, r.player_name, r.encounter_short_name) for r in history.records] == [
+        ("new-id", "Player", "m1s")
+    ]
     assert len(prior_searches) == 1
     assert prior_searches[0][3:6] == ("Warrior", "Player", 4000)
     assert prior_searches[0][6] == 500
     assert saved_records[0].analysis_id == "new-id"
     assert saved_records[0].medication_amount == -1
-    assert accesses[0].analysis_id == "new-id"
 
 
-def test_analysis_callback_redirects_to_existing_analysis(monkeypatch) -> None:
-    """Redirect to an existing matching analysis when no recalculation is due."""
+@pytest.mark.parametrize("needs_recalculation", [False, True], ids=["current", "flagged"])
+def test_analysis_callback_redirects_to_existing_analysis(monkeypatch, needs_recalculation) -> None:
+    """Redirect to an existing matching analysis even when it needs recomputation."""
     encounter = _encounter()
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_encounter", lambda _report, _fight: encounter)
     monkeypatch.setattr(
         "crit_app_v2.pages.analysis.search_prior_player_analyses",
-        lambda *_args: ("prior-id", False),
+        lambda *_args: ("prior-id", needs_recalculation),
     )
 
-    assert _analyze(encounter) == ("/analysis/prior-id", "")
+    assert _analyze(encounter) == ("/analysis/prior-id", "", dash.no_update)
 
 
 def test_analysis_callback_rejects_stale_fflogs_url(monkeypatch) -> None:
@@ -171,4 +172,61 @@ def test_analysis_callback_rejects_stale_fflogs_url(monkeypatch) -> None:
     assert result == (
         dash.no_update,
         "Please resubmit the FFLogs URL; the encounter changed.",
+        dash.no_update,
     )
+
+
+def _find_component(component, component_id):
+    """Find a component by ID in a Dash component tree."""
+    if isinstance(component, (list, tuple)):
+        return next((found for child in component if (found := _find_component(child, component_id)) is not None), None)
+    if getattr(component, "id", None) == component_id:
+        return component
+    children = getattr(component, "children", None)
+    return _find_component(children, component_id) if children is not None else None
+
+
+def test_saved_page_restores_form_and_records_access(monkeypatch) -> None:
+    """Hydrate saved inputs and disable the default gearset on the saved page."""
+    encounter = _encounter().model_copy(update={"encounter_id": 1079, "last_phase_index": 3})
+    stats = SimpleNamespace(
+        role=Role.TANK,
+        main_stat_pre_bonus=4000,
+        tenacity=500,
+        determination=1500,
+        speed_stat=400,
+        critical_hit=2000,
+        direct_hit=1000,
+        weapon_damage=100,
+    )
+    saved = SimpleNamespace(
+        prepared=SimpleNamespace(encounter=encounter, player=encounter.players[0], stats=stats, phase_id=2),
+        record=SimpleNamespace(
+            job_build_id="some-id", job_build_provider="etro.gg", report_id="abcdefghijklmnop", fight_id=7
+        ),
+    )
+    accesses = []
+    monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app_v2.pages.analysis.update_access_table", accesses.append)
+    page = layout("saved-id")
+    assert _find_component(page, "main-stat-input").value == 4000
+    assert _find_component(page, "tenacity-stat-input").value == 500
+    assert _find_component(page, "gearset-url").value == "https://etro.gg/gearset/some-id"
+    assert _find_component(page, "gearset-apply-default").data is False
+    assert _find_component(page, "loaded-encounter").data == encounter_to_store(encounter)
+    assert _find_component(page, "phase-select").value == "2"
+    assert {option["value"] for option in _find_component(page, "phase-select").data} == {"0", "1", "2", "3"}
+    assert _find_component(page, "player-select").value == "12"
+    assert accesses[0].analysis_id == "saved-id"
+
+
+def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch) -> None:
+    """Render not-found and load-error states without attempting access logging."""
+    monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: None)
+    assert "404 Not Found" in str(layout("missing").to_plotly_json())
+
+    def fail(_):
+        raise OSError("missing blob")
+
+    monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", fail)
+    assert "missing blob" in str(layout("broken").to_plotly_json())

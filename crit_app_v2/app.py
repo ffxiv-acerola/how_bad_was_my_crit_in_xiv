@@ -8,6 +8,7 @@ from dash import Input, Output, dcc
 from dash.exceptions import PreventUpdate
 
 from crit_app_v2.config import DEBUG
+from crit_app_v2.ui.app_shell import app_header, app_stores
 
 dash._dash_renderer._set_react_version("19.2.4")
 
@@ -23,11 +24,14 @@ app.title = "How bad was my crit in FFXIV?"
 server = app.server
 
 app.layout = dmc.MantineProvider(
-    dmc.Box(
+    dmc.AppShell(
         [
             dcc.Location(id="url", refresh=True),
-            dash.page_container,
-        ]
+            *app_stores(),
+            app_header(),
+            dmc.AppShellMain(dash.page_container),
+        ],
+        header={"height": 56},
     ),
     forceColorScheme="dark",
 )
