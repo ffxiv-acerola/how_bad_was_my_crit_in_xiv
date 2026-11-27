@@ -120,11 +120,24 @@ def job_selection(
     )
 
 
-def fflogs_encounter_card() -> dmc.Paper:
-    """Create the FFLogs URL, phase, and job-selection card."""
+def fflogs_encounter_card(
+    encounter: Encounter | None = None,
+    selected_role: Role = Role.HEALER,
+    phase_id: int = 0,
+    selected_player_id: str | None = None,
+) -> dmc.Paper:
+    """Create the FFLogs card, optionally initialized from a saved encounter."""
+    phase_data, _, phase_style = (
+        phase_select_state(encounter)
+        if encounter is not None
+        else ([{"value": "0", "label": "Entire Fight"}], "0", _HIDDEN)
+    )
     return dmc.Paper(
         [
-            dcc.Store(id="loaded-encounter"),
+            dcc.Store(
+                id="loaded-encounter",
+                data=encounter_to_store(encounter) if encounter is not None else None,
+            ),
             dmc.Stack(
                 [
                     dmc.Title("Enter log to analyze"),
@@ -134,7 +147,9 @@ def fflogs_encounter_card() -> dmc.Paper:
                                 dmc.TextInput(
                                     id="fflogs-url",
                                     label="Log URL",
-                                    value="",
+                                    value=str(encounter.encounter_url.build_url)
+                                    if encounter is not None
+                                    else "",
                                     placeholder="https://www.fflogs.com/reports/...",
                                 ),
                                 span={"base": 12, "md": 9},
@@ -152,15 +167,19 @@ def fflogs_encounter_card() -> dmc.Paper:
                         ],
                         gap="md",
                     ),
-                    dmc.Title("", id="encounter-name-time", order=3),
+                    dmc.Title(
+                        encounter_title(encounter) if encounter is not None else "",
+                        id="encounter-name-time",
+                        order=3,
+                    ),
                     dmc.Select(
                         id="phase-select",
                         label="Phase",
-                        data=[{"value": "0", "label": "Entire Fight"}],
+                        data=phase_data,
                         allowDeselect=False,
-                        value="0",
+                        value=str(phase_id),
                         w={"base": "100%", "md": "50%"},
-                        style=_HIDDEN,
+                        style=phase_style,
                     ),
                     dmc.Group(
                         [
@@ -188,7 +207,7 @@ def fflogs_encounter_card() -> dmc.Paper:
                         gap="xs",
                     ),
                     dmc.Box(
-                        job_selection(None, Role.HEALER),
+                        job_selection(encounter, selected_role, selected_player_id),
                         id="job-selection",
                     ),
                     dmc.Group(

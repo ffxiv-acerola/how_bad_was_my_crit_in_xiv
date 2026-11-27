@@ -2,7 +2,7 @@
 
 import datetime
 import json
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -58,6 +58,25 @@ class PlayerAnalysisCreationRecord(BaseModel):
     def to_row(self) -> tuple[str, str]:
         """Map the creation record to its database column order."""
         return self.analysis_id, self.creation_ts.isoformat()
+
+
+def load_player_analysis_record(analysis_id: str) -> PlayerAnalysisRecord | None:
+    """Read and validate the report row without joining an ambiguous roster.
+
+    Returns ``None`` if the analysis ID does not exist.
+    """
+    columns = tuple(PlayerAnalysisRecord.model_fields)
+    with get_connection() as connection:
+        cursor = connection.execute(
+            f"SELECT {', '.join(columns)} FROM report WHERE analysis_id = ?",
+            (analysis_id,),
+        )
+        row = cast(tuple[object, ...] | None, cursor.fetchone())
+    return (
+        PlayerAnalysisRecord.model_validate(dict(zip(columns, row, strict=True)))
+        if row
+        else None
+    )
 
 
 def player_analysis_meta_info(analysis_id: str) -> tuple[str, str, str, float] | None:

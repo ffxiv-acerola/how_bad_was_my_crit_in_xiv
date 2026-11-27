@@ -4,8 +4,10 @@ import os
 import pickle
 import tempfile
 from pathlib import Path
+from typing import cast
 
 from crit_app_v2.analysis.dps_distribution import PlayerDpsDistribution
+from crit_app_v2.analysis.rotation_table import RotationTableResult
 from crit_app_v2.config import BLOB_URI
 
 
@@ -35,9 +37,53 @@ def save_player_analysis_blobs(
     pickle.PickleError
         If either object cannot be serialized.
     """
+    save_rotation_blob(analysis_id, rotation, blob_uri)
+    save_distribution_blob(analysis_id, distribution, blob_uri)
+
+
+def save_rotation_blob(
+    analysis_id: str, rotation: object, blob_uri: Path = BLOB_URI
+) -> None:
+    """Atomically replace a saved rotation without modifying its distribution."""
     blob_uri.mkdir(parents=True, exist_ok=True)
     _write_pickle(blob_uri / f"rotation-object-{analysis_id}.pkl", rotation)
+
+
+def save_distribution_blob(
+    analysis_id: str, distribution: PlayerDpsDistribution, blob_uri: Path = BLOB_URI
+) -> None:
+    """Atomically replace a saved compact DPS distribution."""
+    blob_uri.mkdir(parents=True, exist_ok=True)
     _write_pickle(blob_uri / f"job-analysis-data-{analysis_id}.pkl", distribution)
+
+
+def load_rotation_blob(
+    analysis_id: str, blob_uri: Path = BLOB_URI
+) -> RotationTableResult:
+    """Load a trusted application-owned rotation pickle."""
+    with (blob_uri / f"rotation-object-{analysis_id}.pkl").open("rb") as file:
+        rotation = cast(object, pickle.load(file))
+    for field in (
+        "rotation_df",
+        "actions_df",
+        "fight_dps_time",
+        "fight_name",
+        "fight_start_time",
+    ):
+        if not hasattr(rotation, field):
+            raise ValueError(f"Saved rotation is missing {field}.")
+    return cast(RotationTableResult, rotation)
+
+
+def load_distribution_blob(
+    analysis_id: str, blob_uri: Path = BLOB_URI
+) -> PlayerDpsDistribution:
+    """Load a trusted v2 distribution pickle, rejecting other blob formats."""
+    with (blob_uri / f"job-analysis-data-{analysis_id}.pkl").open("rb") as file:
+        distribution = cast(object, pickle.load(file))
+    if not isinstance(distribution, PlayerDpsDistribution):
+        raise ValueError("Saved distribution is not a v2 player distribution.")
+    return distribution
 
 
 def _write_pickle(path: Path, value: object) -> None:
