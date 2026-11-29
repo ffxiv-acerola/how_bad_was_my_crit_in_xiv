@@ -208,7 +208,8 @@ def analytics_query() -> pd.DataFrame:
     df = df.merge(encounter_information_df, how="left", on="encounter_id")
     df["region"] = df["region"].replace(WORLD_REGIONS)
     df["week_start"] = pd.to_datetime(df["week_start"])
-    df["creation_ts"] = pd.to_datetime(df["creation_ts"])
+    # Database rows may mix SQLite's legacy space separator with ISO's T.
+    df["creation_ts"] = pd.to_datetime(df["creation_ts"], format="mixed")
     df["job"] = df["job"].replace(abbreviated_job_map).str.upper()
     # Close the connection
     conn.close()

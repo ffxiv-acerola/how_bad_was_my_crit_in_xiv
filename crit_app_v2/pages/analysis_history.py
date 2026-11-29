@@ -32,7 +32,7 @@ def layout() -> dmc.Container:
                     columnDefs=COLUMN_DEFS,
                     defaultColDef={"sortable": True, "filter": True, "resizable": True},
                     dashGridOptions={
-                        "theme": {"function": "themeQuartz.withPart(colorSchemeDark)"},
+                        "theme": {"function": "mantineQuartz(themeQuartz, agGrid)"},
                         "pagination": True,
                         "paginationPageSize": 25,
                         "paginationPageSizeSelector": [25, 50, 100],

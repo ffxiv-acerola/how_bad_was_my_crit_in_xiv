@@ -26,7 +26,7 @@ def _seed(database) -> None:
             "INSERT INTO creation_player_analysis VALUES (?, ?)",
             [
                 ("with", "2025-01-08 10:00:00"),
-                ("without", "2025-01-12 10:00:00"),
+                ("without", "2025-01-12T10:00:00.123456"),
                 ("undated", None),
             ],
         )
@@ -34,7 +34,7 @@ def _seed(database) -> None:
 
 
 def test_query_returns_dated_analyses_with_optional_encounter(app_database):
-    """Undated analyses are excluded and a missing encounter yields nulls."""
+    """Mixed SQLite and ISO timestamps parse; undated rows are excluded."""
     _seed(app_database)
 
     df = query_analysis_records().set_index("analysis_id")
@@ -48,6 +48,8 @@ def test_query_returns_dated_analyses_with_optional_encounter(app_database):
         "Cerberus",
     ]
     assert pd.isna(df.loc["without", "encounter_id"])
+    assert df.loc["with", "creation_ts"] == pd.Timestamp("2025-01-08 10:00:00")
+    assert df.loc["without", "creation_ts"] == pd.Timestamp("2025-01-12 10:00:00.123456")
 
 
 def test_week_starts_on_monday(app_database):

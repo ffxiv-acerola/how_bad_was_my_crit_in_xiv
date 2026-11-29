@@ -55,5 +55,6 @@ def query_analysis_records(database_uri: Path | None = None) -> pd.DataFrame:
             connection,
         )
     df["week_start"] = pd.to_datetime(df["week_start"])
-    df["creation_ts"] = pd.to_datetime(df["creation_ts"])
+    # Legacy SQLite datetime adapters use a space; newer writers use ISO's T.
+    df["creation_ts"] = pd.to_datetime(df["creation_ts"], format="mixed")
     return pd.DataFrame(df[ANALYTICS_COLUMNS])

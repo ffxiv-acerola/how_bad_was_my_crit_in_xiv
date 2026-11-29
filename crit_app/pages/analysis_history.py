@@ -183,7 +183,7 @@ def initialize_history_data(history_data):
         def get_datetime_for_sorting(item):
             analysis_date = item.get("analysis_datetime", "")
             try:
-                return datetime.strptime(analysis_date, "%Y-%m-%dT%H:%M:%S.%f")
+                return datetime.fromisoformat(analysis_date)
             except (ValueError, TypeError):
                 # Return a very old date for items that can't be parsed
                 return datetime(1900, 1, 1)
@@ -200,14 +200,12 @@ def initialize_history_data(history_data):
             try:
                 # Try to parse the dates and reformat them
                 # Handle common date formats like "4/10/2025 11:30"
-                parsed_analysis_date = datetime.strptime(
-                    analysis_date, "%Y-%m-%dT%H:%M:%S.%f"
-                )
+                parsed_analysis_date = datetime.fromisoformat(analysis_date)
                 formatted_analysis_date = parsed_analysis_date.strftime(
                     "%Y-%m-%d %I:%M %p"
                 )
 
-                parsed_log_date = datetime.strptime(log_date, "%Y-%m-%dT%H:%M:%S.%f")
+                parsed_log_date = datetime.fromisoformat(log_date)
                 formatted_log_date = parsed_log_date.strftime("%Y-%m-%d")
             except (ValueError, TypeError):
                 # If parsing fails, keep the original format
