@@ -8,6 +8,7 @@ import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 FloatArray = npt.NDArray[np.float64]
+_DENSITY_RELATIVE_CUTOFF = 1e-6
 
 
 def _validated_array(value: object) -> FloatArray:
@@ -25,17 +26,42 @@ def _validated_array(value: object) -> FloatArray:
 def _reduce_distribution(
     distribution: FloatArray, support: FloatArray, size: int
 ) -> tuple[FloatArray, FloatArray]:
-    """Interpolate a distribution onto a smaller, evenly spaced support."""
+    """Trim negligible tails and normalize a compact, evenly spaced PDF."""
     if len(distribution) != len(support):
         raise ValueError("Distribution and support arrays must have equal lengths.")
     if np.any(np.diff(support) <= 0):
         raise ValueError("Distribution support must be strictly increasing.")
-    if len(support) <= size:
-        return distribution.copy(), support.copy()
-    reduced_support = cast(FloatArray, np.linspace(support[0], support[-1], num=size))
-    reduced_distribution = cast(
-        FloatArray, np.interp(reduced_support, support, distribution)
+
+    nonnegative_distribution = np.maximum(distribution, 0.0)
+    peak = cast(float, nonnegative_distribution.max())
+    if peak <= 0:
+        raise ValueError("Distribution must have positive probability density.")
+
+    above_cutoff = np.flatnonzero(
+        nonnegative_distribution >= peak * _DENSITY_RELATIVE_CUTOFF
     )
+    if len(above_cutoff) < 2:
+        raise ValueError("Distribution cutoff must retain at least two support values.")
+    start = int(cast(int, above_cutoff[0]))
+    stop = int(cast(int, above_cutoff[-1])) + 1
+    truncated_support = support[start:stop]
+    truncated_distribution = nonnegative_distribution[start:stop]
+
+    if size < 2:
+        raise ValueError("Reduced distribution size must be at least two.")
+    point_count = min(size, len(truncated_support))
+    reduced_support = np.linspace(
+        cast(float, truncated_support[0]),
+        cast(float, truncated_support[-1]),
+        num=point_count,
+    )
+    reduced_distribution = np.interp(
+        reduced_support, truncated_support, truncated_distribution
+    )
+    area = float(np.trapezoid(reduced_distribution, reduced_support))
+    if not np.isfinite(area) or area <= 0:
+        raise ValueError("Distribution must have positive finite probability mass.")
+    reduced_distribution /= area
     return reduced_distribution, reduced_support
 
 
@@ -65,7 +91,7 @@ class ActionDistribution(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(arbitrary_types_allowed=True)
     support: FloatArray
     dps_distribution: FloatArray
-    _array_size: ClassVar[int] = 5000
+    _array_size: ClassVar[int] = 500
 
     @field_validator("support", "dps_distribution", mode="before")
     @classmethod
@@ -101,7 +127,7 @@ class PlayerDpsDistribution(BaseModel):
     rotation_dps_support: FloatArray
     unique_actions_distribution: dict[str, ActionDistribution]
 
-    _rotation_array_size: ClassVar[int] = 5000
+    _rotation_array_size: ClassVar[int] = 500
 
     @field_validator("rotation_dps_distribution", "rotation_dps_support", mode="before")
     @classmethod
@@ -137,7 +163,7 @@ class PlayerDpsDistribution(BaseModel):
         Returns
         -------
         PlayerDpsDistribution
-            Validated model containing only interpolated distribution arrays.
+            Validated model containing normalized, truncated, interpolated arrays.
 
         Raises
         ------

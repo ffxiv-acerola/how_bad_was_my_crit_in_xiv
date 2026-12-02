@@ -38,16 +38,17 @@ def _job_result(size: int = 6001) -> SimpleNamespace:
 
 
 def test_factory_stores_only_reduced_distribution_arrays() -> None:
-    """Reduce raw rotation and action arrays before retaining the model."""
+    """Store normalized rotation and action PDFs in at most 500 samples."""
     result = PlayerDpsDistribution.from_job_analysis(_job_result(), 115.0)
 
-    assert result.rotation_dps_distribution.shape == (5000,)
-    assert result.rotation_dps_support.shape == (5000,)
+    assert result.rotation_dps_distribution.shape == (500,)
+    assert result.rotation_dps_support.shape == (500,)
     action = result.unique_actions_distribution["Test Action"]
     assert isinstance(action, ActionDistribution)
-    assert action.support.shape == (5000,)
-    assert action.dps_distribution.shape == (5000,)
+    assert action.support.shape == (500,)
+    assert action.dps_distribution.shape == (500,)
     assert result.rotation_dps_support[[0, -1]].tolist() == [1000.0, 2000.0]
+    assert np.trapezoid(result.rotation_dps_distribution, result.rotation_dps_support) == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize(
@@ -93,7 +94,7 @@ def test_model_pickle_round_trip_preserves_reduced_fields() -> None:
 
     assert loaded.model_dump().keys() == model.model_dump().keys()
     assert np.array_equal(loaded.rotation_dps_distribution, model.rotation_dps_distribution)
-    assert loaded.unique_actions_distribution["Test Action"].support.shape == (5000,)
+    assert loaded.unique_actions_distribution["Test Action"].support.shape == (500,)
 
 
 @pytest.mark.parametrize(
@@ -136,15 +137,53 @@ def test_reduction_requires_strictly_increasing_support(support) -> None:
         _reduce_distribution(np.array([0.1, 0.2, 0.3]), support, 2)
 
 
-def test_small_distributions_are_not_resampled() -> None:
-    """Leave arrays at or below the size limit unchanged, as copies."""
-    density = np.array([0.1, 0.2, 0.3])
-    support = np.array([1.0, 2.0, 3.0])
+def test_reduction_truncates_relative_tails_and_normalizes() -> None:
+    """Keep the 1e-6 relative-density span and normalize its sampled area."""
+    support = np.linspace(-8.0, 8.0, 1601)
+    density = np.exp(-(support**2) / 2.0)
 
     reduced_density, reduced_support = _reduce_distribution(density, support, 3)
 
-    assert np.array_equal(reduced_density, density) and np.array_equal(reduced_support, support)
-    assert reduced_density is not density
+    assert len(reduced_density) == len(reduced_support) == 3
+    assert reduced_support[0] > support[0]
+    assert reduced_support[-1] < support[-1]
+    endpoint_density = np.interp(reduced_support[[0, -1]], support, density)
+    assert np.all(endpoint_density >= density.max() * 1e-6)
+    assert np.trapezoid(reduced_density, reduced_support) == pytest.approx(1.0)
+
+
+def test_reduction_clips_negative_fft_noise() -> None:
+    """Clip negative numerical artifacts before interpolating and normalizing."""
+    support = np.linspace(0.0, 10.0, 1001)
+    density = np.exp(-((support - 5.0) ** 2))
+    density[0] = -1e-20
+    density[-1] = -1e-20
+
+    reduced_density, reduced_support = _reduce_distribution(density, support, 500)
+
+    assert len(reduced_density) == 500
+    assert np.all(reduced_density >= 0.0)
+    assert np.trapezoid(reduced_density, reduced_support) == pytest.approx(1.0)
+
+
+def test_reduction_rejects_distribution_without_positive_mass() -> None:
+    """Reject an all-zero PDF rather than saving a non-normalizable curve."""
+    with pytest.raises(ValueError, match="positive probability density"):
+        _reduce_distribution(np.zeros(3), np.array([1.0, 2.0, 3.0]), 500)
+
+
+@pytest.mark.parametrize(
+    ("density", "size", "message"),
+    [
+        (np.array([0.0, 1.0, 0.0]), 500, "at least two support values"),
+        (np.array([1.0, 1.0]), 1, "size must be at least two"),
+    ],
+    ids=["cutoff-single-point", "output-size-too-small"],
+)
+def test_reduction_rejects_unrepresentable_distribution(density: np.ndarray, size: int, message: str) -> None:
+    """Reject cutoff results and output sizes that cannot represent a PDF."""
+    with pytest.raises(ValueError, match=message):
+        _reduce_distribution(density, np.arange(len(density), dtype=float), size)
 
 
 @pytest.mark.parametrize("value", [[[1.0, 2.0]], [1.0]], ids=["two-dimensional", "single-value"])
