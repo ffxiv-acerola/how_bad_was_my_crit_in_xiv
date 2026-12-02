@@ -134,6 +134,15 @@ class RotationTable(ActionTable):
                 ~self.actions_df["targetID"].isin(self.excluded_enemy_ids)
             ]
 
+        # Compute DPS overall and by action
+        self.action_dps = (
+            self.filtered_actions_df[["ability_name", "amount"]]
+            .groupby("ability_name")
+            .sum()
+            / self.fight_dps_time
+        ).reset_index()
+        self.rotation_dps = self.action_dps["amount"].sum()
+
         mismatched_actions = set(self.rotation_df.base_action) - set(
             self.actions_df.ability_name
         )
