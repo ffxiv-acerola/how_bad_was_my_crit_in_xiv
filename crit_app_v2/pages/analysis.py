@@ -39,7 +39,6 @@ from crit_app_v2.build_providers.build_dispatch import (
     load_job_build,
     validate_job_build_url,
 )
-from crit_app_v2.build_providers.saved_url import saved_build_url
 
 # Imported for its callback registrations.
 from crit_app_v2.callbacks import gearsets as _gearset_callbacks  # noqa: F401
@@ -114,9 +113,12 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
                 size="xl",
                 py="xl",
             )
-        prepared = saved.prepared
-        stats = prepared.stats
-        record = saved.record
+        job_build = saved.job_build
+        role_build = job_build.role_build
+        stats = role_build.stats
+        encounter_selection = saved.encounter_selection
+        encounter = encounter_selection.encounter
+        player = encounter_selection.player
         update_access_table(
             PlayerAnalysisAccess(
                 analysis_id=analysis_id, access_datetime=datetime.datetime.now()
@@ -126,11 +128,9 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
             dmc.Stack(
                 [
                     player_analysis_job_build(
-                        job_build_url=saved_build_url(
-                            record.job_build_id, record.job_build_provider
-                        ),
-                        role=stats.role,
-                        main_stat=stats.main_stat_pre_bonus,
+                        job_build_url=job_build.job_build_url,
+                        role=role_build.role,
+                        main_stat=stats.main_stat,
                         tenacity=stats.tenacity,
                         determination=stats.determination,
                         speed_stat=stats.speed_stat,
@@ -140,16 +140,16 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
                         apply_default_gearset=False,
                     ),
                     fflogs_encounter_card(
-                        prepared.encounter,
-                        stats.role,
-                        prepared.phase_id,
-                        str(prepared.player.player_id),
+                        encounter,
+                        role_build.role,
+                        encounter_selection.phase_id,
+                        str(player.player_id),
                     ),
                     dmc.Paper(
                         dmc.Stack(
                             [
                                 dmc.Title(
-                                    f"Results for {prepared.player.player_name}",
+                                    f"Results for {player.player_name}",
                                     order=2,
                                 ),
                                 dmc.Text("Rotation results will appear here."),
@@ -162,7 +162,7 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
                                         ),
                                         dmc.Anchor(
                                             "View on XIV Analysis",
-                                            href=f"https://xivanalysis.com/fflogs/{record.report_id}/{record.fight_id}/{prepared.player.player_id}",
+                                            href=f"https://xivanalysis.com/fflogs/{encounter.encounter_url.report_id}/{encounter.fight_id_resolved}/{player.player_id}",
                                             target="_blank",
                                         ),
                                     ]

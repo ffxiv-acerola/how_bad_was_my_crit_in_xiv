@@ -18,6 +18,7 @@ from crit_app_v2.db.player_analysis import PlayerAnalysisRecord, load_player_ana
 from crit_app_v2.db.schema import create_tables
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel, EncounterUrl
 from crit_app_v2.game_data import Job, Role
+from crit_app_v2.game_data.encounters import get_encounter_spec
 
 
 def _rotation(label: str) -> SimpleNamespace:
@@ -92,6 +93,8 @@ def saved_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
             delay=3.36,
             medication_amount=-1,
             party_bonus=1.01,
+            job_build_id="build-id",
+            job_build_provider="etro.gg",
         )
     )
     for name in ("load_rotation_blob", "load_distribution_blob", "save_rotation_blob", "save_distribution_blob"):
@@ -132,14 +135,21 @@ def test_saved_analysis_recomputes_only_flagged_blobs(
     monkeypatch.setattr(saved, "rotation_analysis", calculate)
     result = saved.load_saved_player_analysis("saved-id")
     assert result is not None
-    assert result.prepared.stats.tenacity == 500
-    assert result.prepared.stats.party_bonus == 1.01
+    assert result.job_build.job_build_url == "https://etro.gg/gearset/build-id"
+    assert result.job_build.role_build.role is Role.TANK
+    assert result.job_build.role_build.stats.main_stat == 4000
+    assert result.job_build.role_build.stats.tenacity == 500
+    assert result.encounter_selection.encounter.encounter_name == "Black Cat"
+    assert result.encounter_selection.phase_id == 0
+    assert result.encounter_selection.player.player_id == 12
     assert result.rotation.rotation_df.iloc[0, 0] == ("new" if rotation_flag else "old")
     assert len(builds) == rotation_flag
     assert len(calculations) == distribution_flag
     if calculations:
         assert calculations[0][1] == ("new" if rotation_flag else "old")
-        assert calculations[0][3] == saved.DISCRETIZATION_LEVEL_MAP[result.prepared.encounter_level]
+        encounter_spec = get_encounter_spec(result.encounter_selection.encounter.encounter_id)
+        assert encounter_spec is not None
+        assert calculations[0][3] == saved.DISCRETIZATION_LEVEL_MAP[encounter_spec.level]
     record = load_player_analysis_record("saved-id")
     assert record is not None
     assert (record.redo_rotation_flag, record.redo_dps_pdf_flag) == (0, 0)

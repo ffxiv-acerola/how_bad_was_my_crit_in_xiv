@@ -11,6 +11,8 @@ from crit_app_v2.analysis.rotation_table import (
     RotationTableResult,
     build_rotation_table,
 )
+from crit_app_v2.build_providers.models import ValidatedRoleBuild
+from crit_app_v2.build_providers.saved_url import saved_build_url
 from crit_app_v2.db.analysis_blobs import (
     load_distribution_blob,
     load_rotation_blob,
@@ -28,16 +30,34 @@ from crit_app_v2.db.player_analysis import (
     unflag_redo_rotation,
     unflag_report_recompute,
 )
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel
 from crit_app_v2.game_data import JOB_SPECS, Role
 from crit_app_v2.game_data.encounters import get_encounter_spec
 
 
 @dataclass(frozen=True)
-class SavedPlayerAnalysis:
-    """Saved report, trusted analysis context, and its result blobs."""
+class SavedJobBuild:
+    """Role build and reconstructed provider URL shown for a saved analysis."""
 
-    record: PlayerAnalysisRecord
-    prepared: PreparedPlayerAnalysis
+    role_build: ValidatedRoleBuild
+    job_build_url: str
+
+
+@dataclass(frozen=True)
+class SavedEncounterSelection:
+    """FFLogs encounter and the selected phase and player."""
+
+    encounter: Encounter
+    phase_id: int
+    player: EncounterPersonnel
+
+
+@dataclass(frozen=True)
+class SavedPlayerAnalysis:
+    """Saved page contexts and the result blobs used by visualizations."""
+
+    job_build: SavedJobBuild
+    encounter_selection: SavedEncounterSelection
     rotation: RotationTableResult
     distribution: PlayerDpsDistribution
 
@@ -177,4 +197,18 @@ def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
     except Exception as error:
         _log_recompute_error(record, prepared, error)
         raise
-    return SavedPlayerAnalysis(record, prepared, rotation, distribution)
+    return SavedPlayerAnalysis(
+        job_build=SavedJobBuild(
+            role_build=prepared.stats.build,
+            job_build_url=saved_build_url(
+                record.job_build_id, record.job_build_provider
+            ),
+        ),
+        encounter_selection=SavedEncounterSelection(
+            encounter=prepared.encounter,
+            phase_id=prepared.phase_id,
+            player=prepared.player,
+        ),
+        rotation=rotation,
+        distribution=distribution,
+    )
