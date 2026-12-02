@@ -110,6 +110,14 @@ def test_dps_percentile_uses_the_nearest_support_point(dps: float, expected: flo
     assert get_dps_percentile(dps, density, support) == pytest.approx(expected)
 
 
+def test_percentile_does_not_exceed_100_with_nonzero_endpoints() -> None:
+    """Keep the percentile valid when rectangular sampling exceeds unit area."""
+    support = np.array([0.0, 1.0, 2.0])
+    density = np.array([0.25, 0.75, 0.25])
+
+    assert get_dps_percentile(2.0, density, support) == 100.0
+
+
 @pytest.mark.parametrize(
     ("density", "support"),
     [

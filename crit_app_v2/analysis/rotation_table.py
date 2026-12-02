@@ -24,6 +24,7 @@ class RotationTableResult(Protocol):
 
     rotation_df: pd.DataFrame
     actions_df: pd.DataFrame
+    action_dps: pd.DataFrame
     fight_dps_time: float
     fight_name: str
     fight_start_time: float

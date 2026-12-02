@@ -1,13 +1,15 @@
 """Player-analysis job-stats workbench."""
 
 import datetime
+import logging
 import traceback
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import dash
 import dash_mantine_components as dmc
-from dash import Input, Output, State, callback, ctx, no_update
+from dash import MATCH, Input, Output, State, callback, ctx, dcc, no_update
 from dash.exceptions import PreventUpdate
 from pydantic import AnyHttpUrl, ValidationError
 
@@ -22,8 +24,14 @@ from crit_app_v2.analysis.player_analysis import (
     correct_final_phase,
 )
 from crit_app_v2.analysis.rotation_analysis import rotation_analysis
-from crit_app_v2.analysis.rotation_table import build_rotation_table
-from crit_app_v2.analysis.saved_player_analysis import load_saved_player_analysis
+from crit_app_v2.analysis.rotation_table import (
+    RotationTableResult,
+    build_rotation_table,
+)
+from crit_app_v2.analysis.saved_player_analysis import (
+    SavedPlayerAnalysis,
+    load_saved_player_analysis,
+)
 from crit_app_v2.analysis_history import (
     build_player_history_record,
     history_from_storage,
@@ -59,6 +67,8 @@ from crit_app_v2.db.player_analysis import (
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterUrl
+from crit_app_v2.figures.player_actions import make_action_box_and_whisker_figure
+from crit_app_v2.figures.player_rotation import make_rotation_pdf_figure
 from crit_app_v2.game_data import (
     JOB_SPECS,
     ROLE_SPECS,
@@ -82,8 +92,68 @@ from crit_app_v2.ui.fflogs_encounter import (
 )
 from crit_app_v2.ui.fflogs_errors import fflogs_error_message
 from crit_app_v2.ui.job_stats import player_analysis_job_build
+from crit_app_v2.ui.player_results import (
+    make_rotation_percentile_table,
+    player_result_summary,
+)
 
 dash.register_page(__name__, path="/analysis", path_template="/analysis/<analysis_id>")
+
+logger = logging.getLogger(__name__)
+
+
+def _observed_rotation_result(
+    rotation: RotationTableResult, distribution: PlayerDpsDistribution
+) -> tuple[float, float]:
+    """Return filtered observed DPS and its percentile as a fraction."""
+    dps = float(rotation.action_dps["amount"].sum())
+    percentile = get_dps_percentile(
+        dps, distribution.rotation_dps_distribution, distribution.rotation_dps_support
+    )
+    return dps, percentile / 100
+
+
+def _rotation_results(saved: SavedPlayerAnalysis):
+    """Render the saved rotation plot and percentile table or a safe error."""
+    try:
+        distribution = saved.distribution
+        dps, percentile = _observed_rotation_result(saved.rotation, distribution)
+        return dmc.Stack(
+            [
+                dcc.Graph(
+                    id="rotation-dps-graph",
+                    figure=make_rotation_pdf_figure(distribution, dps),
+                    config={"displaylogo": False},
+                ),
+                make_rotation_percentile_table(distribution, dps, percentile),
+            ]
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        logger.exception("Unable to render saved rotation results")
+        return dmc.Alert(
+            "Unable to display rotation results for this analysis.",
+            id="rotation-results-error",
+            color="red",
+        )
+
+
+def _action_results(saved: SavedPlayerAnalysis):
+    """Render the saved action plot or a safe error."""
+    try:
+        return dcc.Graph(
+            id="action-dps-graph",
+            figure=make_action_box_and_whisker_figure(
+                saved.rotation, saved.distribution
+            ),
+            config={"displaylogo": False},
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        logger.exception("Unable to render saved action results")
+        return dmc.Alert(
+            "Unable to display action results for this analysis.",
+            id="action-results-error",
+            color="red",
+        )
 
 
 def layout(analysis_id: str | None = None, **_kwargs: object):
@@ -119,6 +189,13 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
         encounter_selection = saved.encounter_selection
         encounter = encounter_selection.encounter
         player = encounter_selection.player
+        try:
+            _, result_percentile = _observed_rotation_result(
+                saved.rotation, saved.distribution
+            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            logger.exception("Unable to calculate saved rotation result")
+            result_percentile = None
         update_access_table(
             PlayerAnalysisAccess(
                 analysis_id=analysis_id, access_datetime=datetime.datetime.now()
@@ -148,24 +225,42 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
                     dmc.Paper(
                         dmc.Stack(
                             [
-                                dmc.Title(
-                                    f"Results for {player.player_name}",
-                                    order=2,
+                                player_result_summary(
+                                    player_name=player.player_name,
+                                    percentile=result_percentile,
+                                    analysis_id=analysis_id,
+                                    xivanalysis_url=(
+                                        f"https://xivanalysis.com/fflogs/"
+                                        f"{encounter.encounter_url.report_id}/"
+                                        f"{encounter.fight_id_resolved}/{player.player_id}"
+                                    ),
                                 ),
-                                dmc.Text("Rotation results will appear here."),
-                                dmc.Text("Action results will appear here."),
-                                dmc.Group(
+                                dmc.Tabs(
                                     [
-                                        dmc.Anchor(
-                                            "Analysis link",
-                                            href=f"/analysis/{analysis_id}",
+                                        dmc.TabsList(
+                                            [
+                                                dmc.TabsTab(
+                                                    "Rotation", value="rotation"
+                                                ),
+                                                dmc.TabsTab("Actions", value="actions"),
+                                            ]
                                         ),
-                                        dmc.Anchor(
-                                            "View on XIV Analysis",
-                                            href=f"https://xivanalysis.com/fflogs/{encounter.encounter_url.report_id}/{encounter.fight_id_resolved}/{player.player_id}",
-                                            target="_blank",
+                                        dmc.TabsPanel(
+                                            _rotation_results(saved),
+                                            value="rotation",
+                                            pt="md",
                                         ),
-                                    ]
+                                        dmc.TabsPanel(
+                                            _action_results(saved),
+                                            value="actions",
+                                            pt="md",
+                                        ),
+                                    ],
+                                    id="player-results-tabs",
+                                    value="rotation",
+                                    keepMounted=False,
+                                    # Keep short panels from shrinking the page on tab changes.
+                                    style={"minHeight": "100vh"},
                                 ),
                             ]
                         ),
@@ -188,6 +283,46 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
         size="xl",
         py="xl",
     )
+
+
+@callback(
+    Output({"type": "result-interpretation-modal", "analysis_id": MATCH}, "opened"),
+    Input({"type": "result-interpretation-open", "analysis_id": MATCH}, "n_clicks"),
+    prevent_initial_call=True,
+)
+def open_result_interpretation(n_clicks: int | None) -> bool:
+    """Open the result interpretation modal after the button is clicked."""
+    if not n_clicks:
+        raise PreventUpdate
+    return True
+
+
+@callback(
+    Output({"type": "analysis-share-link", "analysis_id": MATCH}, "value"),
+    Output({"type": "analysis-copy", "analysis_id": MATCH}, "value"),
+    Output({"type": "analysis-copy", "analysis_id": MATCH}, "disabled"),
+    Input("url", "href"),
+    State({"type": "analysis-share-link", "analysis_id": MATCH}, "id"),
+)
+def update_analysis_share_link(
+    href: str | None, component_id: dict[str, str]
+) -> tuple[str, str, bool]:
+    """Build a copyable analysis URL from the current browser location."""
+    if not href:
+        return "", "", True
+    try:
+        parsed = urlsplit(href)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or not parsed.path.endswith(f"/analysis/{component_id['analysis_id']}")
+        ):
+            return "", "", True
+    except ValueError:
+        return "", "", True
+    url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
+    return url, url, False
 
 
 @callback(
@@ -686,17 +821,7 @@ def analyze_and_register_rotation(
         distribution = PlayerDpsDistribution.from_job_analysis(
             job_result, rotation.fight_dps_time
         )
-        rotation_dps = float(
-            rotation.actions_df["amount"].sum() / distribution.active_dps_t
-        )
-        percentile = (
-            get_dps_percentile(
-                rotation_dps * distribution.active_dps_t / distribution.analysis_t,
-                distribution.rotation_dps_distribution,
-                distribution.rotation_dps_support,
-            )
-            / 100
-        )
+        _, percentile = _observed_rotation_result(rotation, distribution)
 
         analysis_id = str(uuid4())
         analysis_datetime = datetime.datetime.now()

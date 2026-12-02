@@ -1,0 +1,161 @@
+"""Mantine presentation adapters for player-analysis results."""
+
+import dash_mantine_components as dmc
+
+from crit_app_v2.analysis.dps_distribution import PlayerDpsDistribution, percentile_cdf
+from crit_app_v2.figures.player_rotation import percentile_to_dps
+from crit_app_v2.figures.style import ACTUAL_COLOR
+
+
+def rotation_percentile_text(percentile: float) -> str:
+    """Choose the result message for a percentile expressed as a fraction.
+
+    Raises
+    ------
+    ValueError
+        If the percentile is not between zero and one.
+    """
+    if not 0 <= percentile <= 1:
+        raise ValueError("Result percentile must be between zero and one.")
+    for upper_bound, message in (
+        (0.2, "On second thought, let's pretend this run never happened..."),
+        (0.4, "BADBADNOTGOOD."),
+        (0.65, "Mid."),
+        (0.85, "Actually pretty good."),
+        (0.95, "Really good."),
+        (0.99, "Incredibly good."),
+    ):
+        if percentile <= upper_bound:
+            return message
+    return "Personally blessed by Yoshi-P himself."
+
+
+def player_result_summary(
+    player_name: str,
+    percentile: float | None,
+    analysis_id: str,
+    xivanalysis_url: str,
+) -> dmc.Stack:
+    """Render the result text, explanation modal, and share links."""
+    modal_id = {"type": "result-interpretation-modal", "analysis_id": analysis_id}
+    open_id = {"type": "result-interpretation-open", "analysis_id": analysis_id}
+    share_id = {"type": "analysis-share-link", "analysis_id": analysis_id}
+    copy_id = {"type": "analysis-copy", "analysis_id": analysis_id}
+    if percentile is None:
+        result_text = dmc.Alert(
+            "Unable to display the result percentile for this analysis.", color="red"
+        )
+    else:
+        result_text = dmc.Text(
+            f"{rotation_percentile_text(percentile)} Your DPS corresponded to the "
+            f"{percentile:.1%} percentile of the DPS distribution. This is raw DPS, "
+            "not rDPS or another derived metric, and is not an FFLogs percentile."
+        )
+    return dmc.Stack(
+        [
+            dmc.Title(f"{player_name}, your crit was...", order=2),
+            result_text,
+            dmc.Button(
+                "What does this result mean?",
+                id=open_id,
+                variant="subtle",
+                w="fit-content",
+            ),
+            dmc.Modal(
+                dmc.Stack(
+                    [
+                        dmc.Text(
+                            [
+                                "This percentile describes the damage distribution for "
+                                "this rotation, kill time, party composition, and build. "
+                                "FFLogs percentiles compare kills with different rotations, "
+                                "gear, party compositions, and kill times, and use derived "
+                                "metrics such as ",
+                                dmc.Anchor(
+                                    "rDPS and aDPS",
+                                    href="https://www.fflogs.com/help/rdps",
+                                    target="_blank",
+                                ),
+                                ".",
+                            ]
+                        ),
+                        dmc.Text(
+                            "Raw DPS is affected by party composition and external buffs. "
+                            "For jobs such as Scholar and Astrologian, contributions to "
+                            "their buffs can make rDPS differ substantially from raw DPS "
+                            "and are not captured here. For jobs such as White Mage and "
+                            "Sage, raw DPS can indicate how well the player used raid buffs."
+                        ),
+                    ]
+                ),
+                id=modal_id,
+                title="Understanding raw DPS and percentiles",
+                size="lg",
+                opened=False,
+                closeButtonProps={
+                    "children": dmc.VisuallyHidden("Close result explanation")
+                },
+            ),
+            dmc.Group(
+                [
+                    dmc.TextInput(
+                        id=share_id,
+                        label="Copy analysis link",
+                        value="",
+                        readOnly=True,
+                        placeholder="Analysis link unavailable",
+                        flex=1,
+                        miw=220,
+                    ),
+                    dmc.CopyButton(
+                        "Copy",
+                        id=copy_id,
+                        value="",
+                        disabled=True,
+                        copiedChildren="Copied",
+                    ),
+                ],
+                align="end",
+            ),
+            dmc.Anchor(
+                "Analyze rotation in xivanalysis",
+                id="xivanalysis-link",
+                href=xivanalysis_url,
+                target="_blank",
+            ),
+        ]
+    )
+
+
+def make_rotation_percentile_table(
+    distribution: PlayerDpsDistribution, actual_dps: float, actual_percentile: float
+) -> dmc.Table:
+    """Render formatted rotation percentiles and highlight the observed result."""
+    support = distribution.rotation_dps_support
+    cumulative = percentile_cdf(distribution.rotation_dps_distribution, support)
+    rows = [
+        (percentile, percentile_to_dps(support, cumulative, percentile), False)
+        for percentile in (0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 0.999)
+    ]
+    rows.append((actual_percentile, actual_dps, True))
+    records = []
+    for percentile, dps, actual in sorted(rows, key=lambda row: row[0]):
+        cells = [
+            dmc.TableTd(f"{dps:,.0f}"),
+            dmc.TableTd(f"{percentile:.1%}"),
+        ]
+        if actual:
+            records.append(dmc.TableTr(cells, bg=ACTUAL_COLOR, c="#111111", fw=700))
+        else:
+            records.append(dmc.TableTr(cells))
+    return dmc.Table(
+        [
+            dmc.TableThead(
+                dmc.TableTr([dmc.TableTh("DPS"), dmc.TableTh("Percentile")])
+            ),
+            dmc.TableTbody(records),
+            dmc.TableCaption(
+                "Various DPS values and their associated percentiles. Actual DPS and percentile is highlighed in red."
+            ),
+        ]
+    )

@@ -4,11 +4,41 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
+import pandas as pd
 import pytest
 
+from crit_app_v2.analysis.dps_distribution import ActionDistribution, PlayerDpsDistribution
 from crit_app_v2.db import connection
 from crit_app_v2.db.schema import create_tables
+
+
+@pytest.fixture
+def results_data() -> tuple[SimpleNamespace, PlayerDpsDistribution]:
+    """Provide filtered actions and distributions with differing durations."""
+    support = np.array([5.0, 10.0, 15.0])
+    density = np.array([0.05, 0.1, 0.05])
+    rotation = SimpleNamespace(
+        action_dps=pd.DataFrame({"ability_name": ["Action A", "Action B"], "amount": [10.0, 20.0]}),
+        fight_dps_time=100.0,
+    )
+    distribution = PlayerDpsDistribution(
+        active_dps_t=50.0,
+        analysis_t=100.0,
+        rotation_mean=20.0,
+        rotation_variance=4.0,
+        rotation_std=2.0,
+        rotation_skewness=0.0,
+        rotation_dps_support=support,
+        rotation_dps_distribution=density,
+        unique_actions_distribution={
+            "action a": ActionDistribution(support=support, dps_distribution=density),
+            "Action B": ActionDistribution(support=support, dps_distribution=density),
+        },
+    )
+    return rotation, distribution
 
 
 @pytest.fixture

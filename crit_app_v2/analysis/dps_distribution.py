@@ -190,6 +190,33 @@ class PlayerDpsDistribution(BaseModel):
         )
 
 
+def percentile_cdf(distribution: FloatArray, support: FloatArray) -> FloatArray:
+    """Calculate cumulative probabilities for a sampled PDF.
+
+    Parameters
+    ----------
+    distribution
+        Probability density values sampled over ``support``.
+    support
+        Increasing DPS values corresponding to the PDF samples.
+
+    Returns
+    -------
+    FloatArray
+        Cumulative probability at each support value.
+    """
+    if len(distribution) != len(support) or len(support) < 2:
+        raise ValueError(
+            "Distribution and support must have equal lengths of at least two."
+        )
+    dx = float(support[1] - support[0])
+    if dx <= 0 or not np.isfinite(distribution).all():
+        raise ValueError(
+            "Distribution support and values must be finite and increasing."
+        )
+    return cast(FloatArray, np.clip(np.cumsum(distribution) * dx, 0.0, 1.0))
+
+
 def get_dps_percentile(
     dps: float, distribution: FloatArray, support: FloatArray
 ) -> float:
@@ -207,17 +234,8 @@ def get_dps_percentile(
     Returns
     -------
     float
-        Percentile in the range from 0 to 100.
+        Percentile on a 0-to-100 scale.
     """
-    if len(distribution) != len(support) or len(support) < 2:
-        raise ValueError(
-            "Distribution and support must have equal lengths of at least two."
-        )
-    dx = float(support[1] - support[0])
-    if dx <= 0 or not np.isfinite(distribution).all():
-        raise ValueError(
-            "Distribution support and values must be finite and increasing."
-        )
-    cumulative = cast(FloatArray, np.cumsum(distribution) * dx)
+    cumulative = percentile_cdf(distribution, support)
     index = int(np.abs(support - dps).argmin())
     return float(cumulative[index] * 100)

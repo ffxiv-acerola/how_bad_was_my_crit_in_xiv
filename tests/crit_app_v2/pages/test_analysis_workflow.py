@@ -28,6 +28,8 @@ with patch("dash.register_page"):
         analyze_and_register_rotation,
         layout,
         load_encounter_from_url,
+        open_result_interpretation,
+        update_analysis_share_link,
     )
 
 
@@ -104,7 +106,8 @@ def test_analysis_callback_completes_rotation_and_persists_result(
     monkeypatch.setattr("crit_app_v2.pages.analysis.search_prior_player_analyses", search_prior)
     rotation = SimpleNamespace(
         rotation_df=pd.DataFrame({"action": ["test"]}),
-        actions_df=pd.DataFrame({"amount": [10000]}),
+        actions_df=pd.DataFrame({"amount": [150000, 50000]}),
+        action_dps=pd.DataFrame({"ability_name": ["Test Action"], "amount": [1000.0]}),
         fight_dps_time=100.0,
         fight_name="Black Cat",
         fight_start_time=0,
@@ -136,11 +139,12 @@ def test_analysis_callback_completes_rotation_and_persists_result(
 
     result = _analyze(encounter)
 
-    assert result[:2] == ("/analysis/new-id", "Analysis complete (10.0%).")
+    assert result[:2] == ("/analysis/new-id", "Analysis complete (33.3%).")
     history = history_from_storage(result[2])
     assert [(r.analysis_id, r.player_name, r.encounter_short_name) for r in history.records] == [
         ("new-id", "Player", "m1s")
     ]
+    assert history.records[0].percentile == pytest.approx(1 / 3)
     assert len(prior_searches) == 1
     assert prior_searches[0][3:6] == ("Warrior", "Player", 4000)
     assert prior_searches[0][6] == 500
@@ -191,8 +195,8 @@ def _find_component(component, component_id):
     return _find_component(children, component_id) if children is not None else None
 
 
-def test_saved_page_restores_form_and_records_access(monkeypatch) -> None:
-    """Hydrate saved inputs and disable the default gearset on the saved page."""
+def _saved_analysis(results_data):
+    """Build a saved analysis with valid result distributions."""
     encounter = _encounter().model_copy(update={"encounter_id": 1079, "last_phase_index": 3})
     role_build = ValidatedRoleBuild(
         role=Role.TANK,
@@ -206,7 +210,8 @@ def test_saved_page_restores_form_and_records_access(monkeypatch) -> None:
             weapon_damage=100,
         ),
     )
-    saved = SimpleNamespace(
+    rotation, distribution = results_data
+    return SimpleNamespace(
         job_build=SavedJobBuild(
             role_build=role_build,
             job_build_url="https://etro.gg/gearset/some-id",
@@ -216,7 +221,15 @@ def test_saved_page_restores_form_and_records_access(monkeypatch) -> None:
             player=encounter.players[0],
             phase_id=2,
         ),
+        rotation=rotation,
+        distribution=distribution,
     )
+
+
+def test_saved_page_restores_form_and_records_access(monkeypatch, results_data) -> None:
+    """Hydrate saved inputs and disable the default gearset on the saved page."""
+    saved = _saved_analysis(results_data)
+    encounter = saved.encounter_selection.encounter
     accesses = []
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: saved)
     monkeypatch.setattr("crit_app_v2.pages.analysis.update_access_table", accesses.append)
@@ -232,6 +245,62 @@ def test_saved_page_restores_form_and_records_access(monkeypatch) -> None:
     assert accesses[0].analysis_id == "saved-id"
 
 
+def test_saved_page_renders_rotation_and_action_results(monkeypatch, results_data) -> None:
+    """Render both tabs from the saved model using the same filtered DPS."""
+    saved = _saved_analysis(results_data)
+    monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app_v2.pages.analysis.update_access_table", lambda _: None)
+
+    page = layout("saved-id")
+
+    rotation_graph = _find_component(page, "rotation-dps-graph")
+    action_graph = _find_component(page, "action-dps-graph")
+    assert rotation_graph.figure.data[1].x[0] == 30.0
+    assert list(action_graph.figure.data[1].x) == [10.0, 20.0]
+    assert _find_component(page, "player-results-tabs").value == "rotation"
+    assert "100.0%" in str(page.to_plotly_json())
+    assert _find_component(page, {"type": "result-interpretation-open", "analysis_id": "saved-id"}) is not None
+    modal = _find_component(page, {"type": "result-interpretation-modal", "analysis_id": "saved-id"})
+    assert modal.closeButtonProps["children"].children == "Close result explanation"
+    assert _find_component(page, {"type": "analysis-copy", "analysis_id": "saved-id"}) is not None
+    assert _find_component(page, "xivanalysis-link").href == ("https://xivanalysis.com/fflogs/abcdefghijklmnop/7/12")
+
+
+def test_saved_page_keeps_rotation_when_action_results_fail(monkeypatch, results_data, caplog) -> None:
+    """Log an action failure and display a safe alert without hiding rotation."""
+    saved = _saved_analysis(results_data)
+    saved.rotation.action_dps = saved.rotation.action_dps.iloc[:1]
+    monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app_v2.pages.analysis.update_access_table", lambda _: None)
+
+    page = layout("saved-id")
+
+    assert _find_component(page, "rotation-dps-graph") is not None
+    alert = _find_component(page, "action-results-error")
+    assert alert is not None
+    assert "Action B" not in str(alert.children)
+    assert "Unable to match observed action" in caplog.text
+
+
+def test_saved_page_keeps_actions_when_rotation_results_fail(monkeypatch, results_data, caplog) -> None:
+    """Log a rotation failure and keep the independent action tab available."""
+    saved = _saved_analysis(results_data)
+    monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app_v2.pages.analysis.update_access_table", lambda _: None)
+
+    def fail(*_args):
+        raise ValueError("private rotation detail")
+
+    monkeypatch.setattr("crit_app_v2.pages.analysis.make_rotation_pdf_figure", fail)
+    page = layout("saved-id")
+
+    assert _find_component(page, "action-dps-graph") is not None
+    alert = _find_component(page, "rotation-results-error")
+    assert alert is not None
+    assert "private rotation detail" not in str(alert.children)
+    assert "private rotation detail" in caplog.text
+
+
 def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch) -> None:
     """Render not-found and load-error states without attempting access logging."""
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: None)
@@ -242,3 +311,37 @@ def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch) -> No
 
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", fail)
     assert "missing blob" in str(layout("broken").to_plotly_json())
+
+
+def test_result_interpretation_opens_on_click() -> None:
+    """Open the result interpretation modal only after a click."""
+    assert open_result_interpretation(1) is True
+    with pytest.raises(dash.exceptions.PreventUpdate):
+        open_result_interpretation(0)
+
+
+def test_share_link_uses_current_origin_and_drops_query_and_fragment() -> None:
+    """Copy the saved analysis URL on the current deployment, including its prefix."""
+    result = update_analysis_share_link(
+        "https://example.test/prefix/analysis/saved-id?foo=1#section",
+        {"type": "analysis-share-link", "analysis_id": "saved-id"},
+    )
+    assert result == (
+        "https://example.test/prefix/analysis/saved-id",
+        "https://example.test/prefix/analysis/saved-id",
+        False,
+    )
+
+
+@pytest.mark.parametrize(
+    "href",
+    [None, "https://example.test/analysis/other", "javascript:alert(1)"],
+    ids=["missing", "different-analysis", "unsupported-scheme"],
+)
+def test_share_link_is_disabled_for_invalid_location(href) -> None:
+    """Avoid copying a missing, mismatched, or unsupported location."""
+    assert update_analysis_share_link(href, {"type": "analysis-share-link", "analysis_id": "saved-id"}) == (
+        "",
+        "",
+        True,
+    )
