@@ -3,6 +3,8 @@
 import os
 import pickle
 import tempfile
+from datetime import date
+from glob import escape
 from pathlib import Path
 from typing import cast
 
@@ -42,26 +44,44 @@ def save_player_analysis_blobs(
 
 
 def save_rotation_blob(
-    analysis_id: str, rotation: object, blob_uri: Path = BLOB_URI
+    analysis_id: str,
+    rotation: object,
+    blob_uri: Path = BLOB_URI,
+    date_prefix: date | None = None,
 ) -> None:
     """Atomically replace a saved rotation without modifying its distribution."""
     blob_uri.mkdir(parents=True, exist_ok=True)
-    _write_pickle(blob_uri / f"rotation-object-{analysis_id}.pkl", rotation)
+    prefix = (date_prefix or date.today()).strftime("%Y-%m-%d")
+    _write_pickle(
+        blob_uri / f"{prefix}-rotation-object-{analysis_id}.pkl",
+        rotation,
+    )
 
 
 def save_distribution_blob(
-    analysis_id: str, distribution: PlayerDpsDistribution, blob_uri: Path = BLOB_URI
+    analysis_id: str,
+    distribution: PlayerDpsDistribution,
+    blob_uri: Path = BLOB_URI,
+    date_prefix: date | None = None,
 ) -> None:
     """Atomically replace a saved compact DPS distribution."""
     blob_uri.mkdir(parents=True, exist_ok=True)
-    _write_pickle(blob_uri / f"job-analysis-data-{analysis_id}.pkl", distribution)
+    prefix = (date_prefix or date.today()).strftime("%Y-%m-%d")
+    _write_pickle(
+        blob_uri / f"{prefix}-job-analysis-data-{analysis_id}.pkl",
+        distribution,
+    )
 
 
 def load_rotation_blob(
     analysis_id: str, blob_uri: Path = BLOB_URI
 ) -> RotationTableResult:
     """Load a trusted application-owned rotation pickle."""
-    with (blob_uri / f"rotation-object-{analysis_id}.pkl").open("rb") as file:
+    matches = sorted(blob_uri.glob(f"*-rotation-object-{escape(analysis_id)}.pkl"))
+    if not matches:
+        raise FileNotFoundError(f"No rotation blob found for analysis {analysis_id}.")
+    blob_path = matches[-1]
+    with blob_path.open("rb") as file:
         rotation = cast(object, pickle.load(file))
     for field in (
         "rotation_df",
@@ -79,7 +99,13 @@ def load_distribution_blob(
     analysis_id: str, blob_uri: Path = BLOB_URI
 ) -> PlayerDpsDistribution:
     """Load a trusted v2 distribution pickle, rejecting other blob formats."""
-    with (blob_uri / f"job-analysis-data-{analysis_id}.pkl").open("rb") as file:
+    matches = sorted(blob_uri.glob(f"*-job-analysis-data-{escape(analysis_id)}.pkl"))
+    if not matches:
+        raise FileNotFoundError(
+            f"No distribution blob found for analysis {analysis_id}."
+        )
+    blob_path = matches[-1]
+    with blob_path.open("rb") as file:
         distribution = cast(object, pickle.load(file))
     if not isinstance(distribution, PlayerDpsDistribution):
         raise ValueError("Saved distribution is not a v2 player distribution.")

@@ -58,7 +58,7 @@ def test_loading_a_rotation_without_required_fields_fails(tmp_path: Path) -> Non
 
 def test_loading_a_non_v2_distribution_fails(tmp_path: Path) -> None:
     """Reject a stored distribution that is not the v2 model, such as a legacy blob."""
-    (tmp_path / "job-analysis-data-analysis-id.pkl").write_bytes(pickle.dumps({"legacy": True}))
+    (tmp_path / "2026-11-30-job-analysis-data-analysis-id.pkl").write_bytes(pickle.dumps({"legacy": True}))
 
     with pytest.raises(ValueError, match="v2"):
         load_distribution_blob("analysis-id", tmp_path)

@@ -9,7 +9,12 @@ import pandas as pd
 import pytest
 from pydantic import AnyHttpUrl
 
+from crit_app_v2.analysis.saved_player_analysis import (
+    SavedEncounterSelection,
+    SavedJobBuild,
+)
 from crit_app_v2.analysis_history import history_from_storage
+from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
     EncounterPersonnel,
@@ -189,20 +194,27 @@ def _find_component(component, component_id):
 def test_saved_page_restores_form_and_records_access(monkeypatch) -> None:
     """Hydrate saved inputs and disable the default gearset on the saved page."""
     encounter = _encounter().model_copy(update={"encounter_id": 1079, "last_phase_index": 3})
-    stats = SimpleNamespace(
+    role_build = ValidatedRoleBuild(
         role=Role.TANK,
-        main_stat_pre_bonus=4000,
-        tenacity=500,
-        determination=1500,
-        speed_stat=400,
-        critical_hit=2000,
-        direct_hit=1000,
-        weapon_damage=100,
+        stats=RoleBuildStatsModel(
+            main_stat=4000,
+            tenacity=500,
+            determination=1500,
+            speed_stat=400,
+            critical_hit=2000,
+            direct_hit=1000,
+            weapon_damage=100,
+        ),
     )
     saved = SimpleNamespace(
-        prepared=SimpleNamespace(encounter=encounter, player=encounter.players[0], stats=stats, phase_id=2),
-        record=SimpleNamespace(
-            job_build_id="some-id", job_build_provider="etro.gg", report_id="abcdefghijklmnop", fight_id=7
+        job_build=SavedJobBuild(
+            role_build=role_build,
+            job_build_url="https://etro.gg/gearset/some-id",
+        ),
+        encounter_selection=SavedEncounterSelection(
+            encounter=encounter,
+            player=encounter.players[0],
+            phase_id=2,
         ),
     )
     accesses = []
