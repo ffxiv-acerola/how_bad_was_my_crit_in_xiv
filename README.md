@@ -92,10 +92,17 @@ If desired, see the wiki for more info on creating a local server.
 
 ### New potencies
 
-- Run `./fflogs_rotation/job_data/potencies/new_patch_copy.py` to create new potencies. Don't forget
-to update the patch number parameters.
+- From the repository root, run
+  `uv run python -m fflogs_rotation.job_data.potencies.potency create-new-patch NEW_PATCH REFERENCE_PATCH`
+  to copy the reference patch's job files, e.g. `7_5 7_45` or `7.5 7.45`.
+  Both patches must be defined in `crit_app_v2.game_data.Patch`; compiling also
+  requires a balance-patch range. This overwrites
+  existing destination files; add `--dry-run` to preview without writing.
+  Alternatively, run `uv run just new-patch-copy 7_5 7_45 --dry-run` (omit
+  `--dry-run` to copy).
 - Update patch-level potencies when they are available.
-- Run `./fflogs_rotation/job_data/potencies/create_potencies.py` to create the master potency.csv.
+- Run `uv run python -m fflogs_rotation.job_data.potencies.potency compile-potencies`
+  to create the master potency CSV. Add `--verbose` to log each source file.
 
 ### New encounters/patch info
 

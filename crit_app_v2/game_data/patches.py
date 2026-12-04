@@ -1,4 +1,10 @@
-"""Patch timing, balance-patch, and server-region reference data."""
+"""
+Patch timing, balance-patch, and server-region reference data.
+
+To add a new patch:
+- update the ``Patch`` String Enum with the new patch number
+- Add the patch start date to ``_GLOBAL_STARTS``
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -103,52 +109,6 @@ def _pacific_date(year: int, month: int, day: int) -> datetime:
     return datetime(year, month, day, tzinfo=_PACIFIC)
 
 
-_GLOBAL_STARTS: dict[Patch, tuple[datetime, Patch]] = {
-    Patch.P6_4: (_pacific_date(2023, 5, 23), Patch.P6_4),
-    Patch.P6_5: (_pacific_date(2023, 10, 3), Patch.P6_5),
-    # 7.0 early access is when logs begin using 7.0 combat data.
-    Patch.P7_0: (_pacific_date(2024, 6, 28), Patch.P7_0),
-    Patch.P7_01: (_pacific_date(2024, 7, 16), Patch.P7_01),
-    Patch.P7_05: (_pacific_date(2024, 7, 30), Patch.P7_05),
-    Patch.P7_1: (_pacific_date(2024, 11, 12), Patch.P7_1),
-    Patch.P7_2: (_pacific_date(2025, 3, 25), Patch.P7_2),
-    Patch.P7_25: (_pacific_date(2025, 5, 27), Patch.P7_25),
-    Patch.P7_3: (_pacific_date(2025, 8, 5), Patch.P7_3),
-    Patch.P7_4: (_pacific_date(2025, 12, 16), Patch.P7_4),
-    Patch.P7_41: (_pacific_date(2026, 1, 27), Patch.P7_41),
-    Patch.P7_45: (_pacific_date(2026, 3, 3), Patch.P7_45),
-    Patch.P7_5: (_pacific_date(2026, 4, 28), Patch.P7_5),
-}
-
-_CN_STARTS: dict[Patch, tuple[datetime, Patch]] = {
-    Patch.P6_4: (_pacific_date(2023, 9, 19), Patch.P6_4),
-    Patch.P6_5: (_pacific_date(2024, 3, 5), Patch.P6_5),
-    Patch.P7_0: (_pacific_date(2024, 9, 27), Patch.P7_05),
-    Patch.P7_01: (_pacific_date(2024, 10, 22), Patch.P7_05),
-    Patch.P7_05: (_pacific_date(2024, 11, 12), Patch.P7_05),
-    Patch.P7_1: (_pacific_date(2025, 2, 18), Patch.P7_1),
-    Patch.P7_2: (_pacific_date(2025, 6, 24), Patch.P7_25),
-    Patch.P7_3: (_pacific_date(2025, 9, 16), Patch.P7_3),
-}
-
-_KO_STARTS: dict[Patch, tuple[datetime, Patch]] = {
-    Patch.P6_4: (_pacific_date(2023, 10, 31), Patch.P6_4),
-    Patch.P6_5: (_pacific_date(2024, 4, 2), Patch.P6_5),
-    Patch.P7_0: (_pacific_date(2024, 12, 3), Patch.P7_05),
-    Patch.P7_01: (_pacific_date(2024, 12, 24), Patch.P7_05),
-    Patch.P7_05: (_pacific_date(2025, 1, 14), Patch.P7_05),
-    Patch.P7_1: (_pacific_date(2025, 3, 18), Patch.P7_1),
-    Patch.P7_2: (_pacific_date(2025, 7, 15), Patch.P7_25),
-    Patch.P7_3: (_pacific_date(2025, 10, 28), Patch.P7_3),
-    Patch.P7_4: (_pacific_date(2026, 2, 3), Patch.P7_45),
-}
-
-PATCH_CATCH_UP: dict[PatchRegion, Patch] = {
-    PatchRegion.CN: Patch.P7_4,
-    PatchRegion.KO: Patch.P7_5,
-}
-
-
 def _build_patch_times(
     starts: Mapping[Patch, tuple[datetime, Patch]],
 ) -> dict[Patch, PatchTimes]:
@@ -185,21 +145,6 @@ def _regional_starts(
         }
     )
     return starts
-
-
-patch_times_global = _build_patch_times(_GLOBAL_STARTS)
-patch_times_cn = _build_patch_times(
-    _regional_starts(_CN_STARTS, PATCH_CATCH_UP[PatchRegion.CN])
-)
-patch_times_ko = _build_patch_times(
-    _regional_starts(_KO_STARTS, PATCH_CATCH_UP[PatchRegion.KO])
-)
-
-PATCH_TIMES_BY_REGION: dict[PatchRegion, dict[Patch, PatchTimes]] = {
-    PatchRegion.GLOBAL: patch_times_global,
-    PatchRegion.CN: patch_times_cn,
-    PatchRegion.KO: patch_times_ko,
-}
 
 
 def _build_balance_patch_ranges() -> dict[Patch, BalancePatchRange]:
@@ -249,3 +194,69 @@ def get_patch_times(timestamp_ms: int, server_region: ServerRegion | str) -> Pat
     raise PatchLookupError(
         f"No patch timing for {region.value} at Unix timestamp {timestamp_ms}."
     )
+
+
+#### CN AND KO are effectively frozen now ####
+_CN_STARTS: dict[Patch, tuple[datetime, Patch]] = {
+    Patch.P6_4: (_pacific_date(2023, 9, 19), Patch.P6_4),
+    Patch.P6_5: (_pacific_date(2024, 3, 5), Patch.P6_5),
+    Patch.P7_0: (_pacific_date(2024, 9, 27), Patch.P7_05),
+    Patch.P7_01: (_pacific_date(2024, 10, 22), Patch.P7_05),
+    Patch.P7_05: (_pacific_date(2024, 11, 12), Patch.P7_05),
+    Patch.P7_1: (_pacific_date(2025, 2, 18), Patch.P7_1),
+    Patch.P7_2: (_pacific_date(2025, 6, 24), Patch.P7_25),
+    Patch.P7_3: (_pacific_date(2025, 9, 16), Patch.P7_3),
+}
+
+_KO_STARTS: dict[Patch, tuple[datetime, Patch]] = {
+    Patch.P6_4: (_pacific_date(2023, 10, 31), Patch.P6_4),
+    Patch.P6_5: (_pacific_date(2024, 4, 2), Patch.P6_5),
+    Patch.P7_0: (_pacific_date(2024, 12, 3), Patch.P7_05),
+    Patch.P7_01: (_pacific_date(2024, 12, 24), Patch.P7_05),
+    Patch.P7_05: (_pacific_date(2025, 1, 14), Patch.P7_05),
+    Patch.P7_1: (_pacific_date(2025, 3, 18), Patch.P7_1),
+    Patch.P7_2: (_pacific_date(2025, 7, 15), Patch.P7_25),
+    Patch.P7_3: (_pacific_date(2025, 10, 28), Patch.P7_3),
+    Patch.P7_4: (_pacific_date(2026, 2, 3), Patch.P7_45),
+}
+
+# Patch catch up syncs CN/KO patch times with current global patch times now
+PATCH_CATCH_UP: dict[PatchRegion, Patch] = {
+    PatchRegion.CN: Patch.P7_4,
+    PatchRegion.KO: Patch.P7_5,
+}
+##### End frozen patch times
+
+
+# Add new patch times here
+_GLOBAL_STARTS: dict[Patch, tuple[datetime, Patch]] = {
+    Patch.P6_4: (_pacific_date(2023, 5, 23), Patch.P6_4),
+    Patch.P6_5: (_pacific_date(2023, 10, 3), Patch.P6_5),
+    # 7.0 early access is when logs begin using 7.0 combat data.
+    Patch.P7_0: (_pacific_date(2024, 6, 28), Patch.P7_0),
+    Patch.P7_01: (_pacific_date(2024, 7, 16), Patch.P7_01),
+    Patch.P7_05: (_pacific_date(2024, 7, 30), Patch.P7_05),
+    Patch.P7_1: (_pacific_date(2024, 11, 12), Patch.P7_1),
+    Patch.P7_2: (_pacific_date(2025, 3, 25), Patch.P7_2),
+    Patch.P7_25: (_pacific_date(2025, 5, 27), Patch.P7_25),
+    Patch.P7_3: (_pacific_date(2025, 8, 5), Patch.P7_3),
+    Patch.P7_4: (_pacific_date(2025, 12, 16), Patch.P7_4),
+    Patch.P7_41: (_pacific_date(2026, 1, 27), Patch.P7_41),
+    Patch.P7_45: (_pacific_date(2026, 3, 3), Patch.P7_45),
+    Patch.P7_5: (_pacific_date(2026, 4, 28), Patch.P7_5),
+}
+
+
+patch_times_global = _build_patch_times(_GLOBAL_STARTS)
+patch_times_cn = _build_patch_times(
+    _regional_starts(_CN_STARTS, PATCH_CATCH_UP[PatchRegion.CN])
+)
+patch_times_ko = _build_patch_times(
+    _regional_starts(_KO_STARTS, PATCH_CATCH_UP[PatchRegion.KO])
+)
+
+PATCH_TIMES_BY_REGION: dict[PatchRegion, dict[Patch, PatchTimes]] = {
+    PatchRegion.GLOBAL: patch_times_global,
+    PatchRegion.CN: patch_times_cn,
+    PatchRegion.KO: patch_times_ko,
+}
