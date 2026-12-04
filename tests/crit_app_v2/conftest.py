@@ -1,6 +1,8 @@
 """Shared fixtures for crit_app_v2 tests."""
 
+import os
 import sqlite3
+import tempfile
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -11,8 +13,18 @@ import pandas as pd
 import pytest
 
 from crit_app_v2.analysis.dps_distribution import ActionDistribution, PlayerDpsDistribution
-from crit_app_v2.db import connection
 from crit_app_v2.db.schema import create_tables
+
+_test_storage = tempfile.TemporaryDirectory()
+os.environ.update(
+    {
+        "FFLOGS_TOKEN": "test-token",
+        "DB_URI": str(Path(_test_storage.name) / "reports.db"),
+        "BLOB_URI": str(Path(_test_storage.name) / "blobs"),
+        "DASH_DEBUG": "false",
+        "PYTHON_DOTENV_DISABLED": "1",
+    }
+)
 
 
 @pytest.fixture
@@ -44,6 +56,8 @@ def results_data() -> tuple[SimpleNamespace, PlayerDpsDistribution]:
 @pytest.fixture
 def app_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """Create the production schema in a temporary database and point the app at it."""
+    from crit_app_v2.db import connection
+
     database_path = tmp_path / "test.db"
     monkeypatch.setattr(connection, "DB_URI", database_path)
     with closing(sqlite3.connect(database_path)) as db_connection:

@@ -5,7 +5,7 @@ from typing import cast
 import requests
 from pydantic import ValidationError
 
-from crit_app.config import FFLOGS_TOKEN
+from crit_app_v2.config import FFLOGS_TOKEN
 from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
 from crit_app_v2.fflogs_encounters.models import FFLogsReport
 

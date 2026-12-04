@@ -22,6 +22,7 @@ dependencies = [
     "requests>=2.32.4",
     "dash-iconify>=0.1.2",
     "dash-ag-grid>=35.3.0",
+    "python-dotenv>=1.2.4",
 ]
 
 [project.optional-dependencies]

@@ -26,6 +26,7 @@ jobs:
       run: uv sync --all-extras
 
 
+    # Legacy v1 tests still import this configuration.
     - name: Generate testing config.py
       run: |
         cat << EOF > crit_app/config.py
@@ -61,6 +62,7 @@ jobs:
     - name: Setup uv
       uses: astral-sh/setup-uv@v1
 
+    # The deployed v1 services still require this configuration until cutover.
     - name: Generate prod config.py
       run: |
         cat << EOF > crit_app/config.py
@@ -93,6 +95,7 @@ jobs:
         rsync -avz --delete \
           -e "ssh -i ~/.ssh/id_rsa" \
           --exclude '.git*' \
+          --exclude '/.env' \
           --exclude 'tests' \
           --exclude '.pytest_cache' \
           --exclude '__pycache__' \

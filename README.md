@@ -3,6 +3,24 @@ Source code for howbadwasmycritinxiv.com
 
 ## Setup Instructions
 
+### V2 application
+
+Install dependencies with `uv sync`, then copy `.env.example` to `.env` in the
+repository root and set `FFLOGS_TOKEN` to your FFLogs token. All four settings
+(`FFLOGS_TOKEN`, `DB_URI`, `BLOB_URI`, and `DASH_DEBUG`) are required, including
+for database maintenance commands. Do not commit `.env` or share your token.
+
+V2 loads the root `.env` regardless of the working directory. Process
+environment variables take precedence. Relative `DB_URI` and `BLOB_URI` paths
+are resolved from the current working directory, so absolute paths are
+recommended. `DASH_DEBUG` enables debug mode only when its value is `true`,
+case-insensitively.
+
+Initialize storage with `uv run python -m crit_app_v2.db.setup`, then run the
+application with `uv run python -m crit_app_v2.app`.
+
+### Legacy v1 application
+
 The site uses:
 
 - uv: venv/dep management

@@ -46,10 +46,20 @@ def player_result_summary(
             "Unable to display the result percentile for this analysis.", color="red"
         )
     else:
-        result_text = dmc.Text(
-            f"{rotation_percentile_text(percentile)} Your DPS corresponded to the "
-            f"{percentile:.1%} percentile of the DPS distribution. This is raw DPS, "
-            "not rDPS or another derived metric, and is not an FFLogs percentile."
+        result_text = dmc.Stack(
+            [
+                dmc.Text(
+                    f"{rotation_percentile_text(percentile)} Your DPS corresponded to "
+                    + f"the {percentile:.1%} percentile of the theoretical DPS distribution."
+                ),
+                dmc.Blockquote(
+                    "This analysis is for raw DPS, not rDPS, aDPS, etc. The crit RNG percentile here "
+                    + "is also different from any percntile from FFLogs.",
+                    py="xs",
+                    my=0,
+                ),
+            ],
+            gap="xs",
         )
     return dmc.Stack(
         [
@@ -66,7 +76,7 @@ def player_result_summary(
                     [
                         dmc.Text(
                             [
-                                "This percentile describes the damage distribution for "
+                                "This crit RNG percentile describes the damage distribution for "
                                 "this rotation, kill time, party composition, and build. "
                                 "FFLogs percentiles compare kills with different rotations, "
                                 "gear, party compositions, and kill times, and use derived "

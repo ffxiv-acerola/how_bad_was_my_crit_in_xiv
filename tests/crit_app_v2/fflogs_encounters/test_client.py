@@ -5,8 +5,14 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from crit_app_v2.fflogs_encounters.client import query_report
+from crit_app_v2.fflogs_encounters.client import fflogs_headers, query_report
 from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
+
+
+def test_fflogs_headers_use_v2_token(monkeypatch):
+    """Use the v2 configured token for FFLogs authorization."""
+    monkeypatch.setattr("crit_app_v2.fflogs_encounters.client.FFLOGS_TOKEN", "dummy")
+    assert fflogs_headers()["Authorization"] == "Bearer dummy"
 
 
 def test_query_report_returns_report_and_sends_named_operation(monkeypatch):

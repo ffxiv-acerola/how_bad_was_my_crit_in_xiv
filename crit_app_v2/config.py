@@ -1,12 +1,22 @@
-"""Configuration owned by the next-generation application."""
+"""Load runtime settings for the v2 application."""
 
 import os
 from pathlib import Path
 
-DEBUG = os.getenv("DASH_DEBUG", "true").lower() in {"1", "true", "yes", "on"}
-DB_URI = Path(
-    os.getenv("DB_URI", Path(__file__).resolve().parents[1] / "data/reports.db")
-)
-BLOB_URI = Path(
-    os.getenv("BLOB_URI", Path(__file__).resolve().parents[1] / "data/blobs")
-)
+from dotenv import load_dotenv
+
+_ = load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+
+
+def _required_setting(name: str) -> str:
+    """Return a required environment setting or raise an actionable error."""
+    value = os.environ.get(name)
+    if value is None or not value.strip():
+        raise ValueError(f"Missing required setting: {name}")
+    return value
+
+
+FFLOGS_TOKEN = _required_setting("FFLOGS_TOKEN")
+DB_URI = Path(_required_setting("DB_URI")).resolve()
+BLOB_URI = Path(_required_setting("BLOB_URI")).resolve()
+DEBUG = _required_setting("DASH_DEBUG").lower() == "true"
