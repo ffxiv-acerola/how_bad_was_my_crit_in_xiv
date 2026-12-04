@@ -6,7 +6,7 @@ default:
 db-setup:
     uv run python -m crit_app_v2.db.setup
 
-# Delete the database and all cached blob data.
+# Delete the database and all cached blob data after interactive confirmation.
 db-delete:
     uv run python -m crit_app_v2.db.setup --delete
 

@@ -119,8 +119,8 @@ def test_delete_setup_removes_database_sidecars_and_blobs(tmp_path: Path) -> Non
     assert not blob_uri.exists()
 
 
-def test_main_deletes_setup_with_delete_option(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The explicit delete option removes both database and blob paths."""
+def test_main_deletes_setup_after_confirmation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The delete command removes assets after an explicit terminal confirmation."""
     db_uri = tmp_path / "reports.db"
     blob_uri = tmp_path / "blobs"
     db_uri.write_text("database")
@@ -128,9 +128,89 @@ def test_main_deletes_setup_with_delete_option(tmp_path: Path, monkeypatch: pyte
     (blob_uri / "cached-analysis.pkl").write_text("blob")
     monkeypatch.setattr(setup, "DB_URI", db_uri)
     monkeypatch.setattr(setup, "BLOB_URI", blob_uri)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "DELETE")
 
     exit_code = setup.main(["--delete"])
 
     assert exit_code == 0
     assert not db_uri.exists()
     assert not blob_uri.exists()
+
+
+@pytest.mark.parametrize(
+    "response",
+    ["", "yes", "delete", "DELETE "],
+    ids=["empty", "yes", "lowercase", "extra-space"],
+)
+def test_main_preserves_setup_without_exact_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, response: str
+) -> None:
+    """An incorrect confirmation leaves the database, sidecars, and blobs intact."""
+    db_uri = tmp_path / "reports.db"
+    sidecar = Path(f"{db_uri}-wal")
+    blob = tmp_path / "blobs" / "cached-analysis.pkl"
+    db_uri.write_text("database")
+    sidecar.write_text("sidecar")
+    blob.parent.mkdir()
+    blob.write_text("blob")
+    monkeypatch.setattr(setup, "DB_URI", db_uri)
+    monkeypatch.setattr(setup, "BLOB_URI", blob.parent)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: response)
+
+    assert setup.main(["--delete"]) != 0
+    assert db_uri.read_text() == "database"
+    assert sidecar.read_text() == "sidecar"
+    assert blob.read_text() == "blob"
+
+
+@pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt], ids=["eof", "interrupt"])
+def test_main_preserves_setup_when_confirmation_is_interrupted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
+) -> None:
+    """An interrupted confirmation leaves the assets intact."""
+    db_uri = tmp_path / "reports.db"
+    db_uri.write_text("database")
+    monkeypatch.setattr(setup, "DB_URI", db_uri)
+    monkeypatch.setattr(setup, "BLOB_URI", tmp_path / "blobs")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+
+    def interrupt(_: str) -> str:
+        raise error()
+
+    monkeypatch.setattr("builtins.input", interrupt)
+
+    assert setup.main(["--delete"]) != 0
+    assert db_uri.read_text() == "database"
+
+
+def test_main_rejects_noninteractive_deletion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Piped or unavailable input cannot approve deletion."""
+    db_uri = tmp_path / "reports.db"
+    db_uri.write_text("database")
+    monkeypatch.setattr(setup, "DB_URI", db_uri)
+    monkeypatch.setattr(setup, "BLOB_URI", tmp_path / "blobs")
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("Must not prompt on non-interactive input"))
+
+    assert setup.main(["--delete"]) != 0
+    assert db_uri.read_text() == "database"
+
+
+def test_main_shows_deletion_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The confirmation identifies the database, sidecars, and blob directory."""
+    db_uri = tmp_path / "reports.db"
+    blob_uri = tmp_path / "blobs"
+    monkeypatch.setattr(setup, "DB_URI", db_uri)
+    monkeypatch.setattr(setup, "BLOB_URI", blob_uri)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "")
+
+    assert setup.main(["--delete"]) != 0
+    output = capsys.readouterr().out
+    assert str(db_uri) in output
+    assert str(blob_uri) in output
+    assert "sidecar" in output.lower()

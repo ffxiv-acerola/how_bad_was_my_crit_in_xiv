@@ -2,6 +2,7 @@
 
 import argparse
 import shutil
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -117,7 +118,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Create a missing setup or delete it when explicitly requested.
+    """Create a missing setup or delete it after interactive confirmation.
 
     Parameters
     ----------
@@ -132,6 +133,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
     if args.delete:
+        print(
+            "WARNING: This permanently deletes the database, SQLite sidecars, and all blob data:"
+        )
+        for path in _database_paths(DB_URI):
+            print(f"  {path}")
+        print(f"  {BLOB_URI}")
+        if not sys.stdin.isatty():
+            print(
+                "Deletion requires an interactive terminal; no changes made.",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            confirmation = input("Type DELETE to confirm: ")
+        except (EOFError, KeyboardInterrupt):
+            print("\nDeletion cancelled; no changes made.", file=sys.stderr)
+            return 1
+        if confirmation != "DELETE":
+            print("Deletion cancelled; no changes made.", file=sys.stderr)
+            return 1
         delete_setup(DB_URI, BLOB_URI)
         print("Database and blob data deleted.")
         return 0

@@ -21,8 +21,17 @@ are resolved from the current working directory, so absolute paths are
 recommended. `DASH_DEBUG` enables debug mode only when its value is `true`,
 case-insensitively.
 
+Deployment preserves the server's root `.env`; provision it on the server
+before starting v2. The deployment workflow still generates the legacy
+`crit_app/config.py` while the v1 services remain active.
+
 Initialize storage with `uv run python -m crit_app_v2.db.setup`, then run the
 application with `uv run python -m crit_app_v2.app`.
+
+To permanently delete the database, its SQLite sidecars, and all cached blobs,
+run `just db-delete` (or `uv run python -m crit_app_v2.db.setup --delete`).
+The command displays the configured paths and requires typing `DELETE` in an
+interactive terminal; it refuses non-interactive input.
 
 ### Legacy v1 application
 
