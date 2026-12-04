@@ -10,6 +10,11 @@ repository root and set `FFLOGS_TOKEN` to your FFLogs token. All four settings
 (`FFLOGS_TOKEN`, `DB_URI`, `BLOB_URI`, and `DASH_DEBUG`) are required, including
 for database maintenance commands. Do not commit `.env` or share your token.
 
+With direnv enabled, `.envrc` loads `.env` if present and installs the
+pre-commit hook if needed. Run `uv sync --group dev` first to create the virtual
+environment and install development dependencies. Hook installation uses
+`uv run`, which may sync dependencies.
+
 V2 loads the root `.env` regardless of the working directory. Process
 environment variables take precedence. Relative `DB_URI` and `BLOB_URI` paths
 are resolved from the current working directory, so absolute paths are
