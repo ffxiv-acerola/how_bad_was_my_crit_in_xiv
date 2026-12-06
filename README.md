@@ -95,6 +95,23 @@ gunicorn -w $CRIT_APP_WORKERS -b 0.0.0.0:8001 crit_app.errors_app:error_server
 
 accessible via http://localhost:8001/errors.
 
+For the v2 private error dashboard, configure `ERROR_DASHBOARD_USERNAME`,
+`ERROR_DASHBOARD_PASSWORD`, and `DASH_AUTH_SECRET` in the environment or root
+`.env` (see `.env.example`), along with the usual v2 settings. Run it separately:
+
+```sh
+uv run gunicorn -w $CRIT_APP_ERRORS_WORKERS -b 0.0.0.0:8001 crit_app_v2.errors_app:error_server
+```
+
+Visit http://localhost:8001/errors/ and authenticate. Edit the Resolved
+checkboxes and select **Sync errors** to save edits and refresh the dashboard.
+Click an Error or Traceback cell to view and copy its full text.
+Use HTTPS when exposing the dashboard beyond localhost.
+If an edited error changed since it was loaded, sync saves none of the edits;
+reload the page and review the current errors before making changes again.
+Switch the error-dashboard command in the deployment configuration only when
+the v2 credentials are configured; the legacy deployment remains separate.
+
 If desired, see the wiki for more info on creating a local server.
 
 ## New patch checklist
