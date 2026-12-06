@@ -87,6 +87,11 @@ from crit_app_v2.ui.fflogs_encounter import (
 )
 from crit_app_v2.ui.fflogs_errors import fflogs_error_message
 from crit_app_v2.ui.job_stats import player_analysis_job_build
+from crit_app_v2.ui.metas import (
+    analysis_page_description,
+    analysis_page_image_url,
+    analysis_page_title,
+)
 from crit_app_v2.ui.player_results import (
     _action_results,
     _observed_rotation_result,
@@ -94,7 +99,15 @@ from crit_app_v2.ui.player_results import (
     player_result_summary,
 )
 
-dash.register_page(__name__, path="/analysis", path_template="/analysis/<analysis_id>")
+dash.register_page(
+    __name__,
+    path="/analysis",
+    path_template="/analysis/<analysis_id>",
+    name=analysis_page_title,
+    title=analysis_page_title,
+    description=analysis_page_description,
+    image=analysis_page_image_url(),
+)
 
 logger = logging.getLogger(__name__)
 

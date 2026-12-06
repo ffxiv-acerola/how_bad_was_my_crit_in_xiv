@@ -1,14 +1,21 @@
 """Application entry point for the next-generation DMC interface."""
 
 from pathlib import Path
+from typing import cast
 
 import dash
 import dash_mantine_components as dmc
 from dash import Input, Output, dcc
 from dash.exceptions import PreventUpdate
+from flask import Flask, Response, request
 
 from crit_app_v2.config import DEBUG
 from crit_app_v2.ui.app_shell import app_header, app_stores
+from crit_app_v2.ui.metas import (
+    add_canonical_url_meta_tag,
+    analysis_page_canonical_url,
+    application_meta_tags,
+)
 
 dash._dash_renderer._set_react_version("19.2.4")
 
@@ -18,10 +25,28 @@ app = dash.Dash(
     __name__,
     use_pages=True,
     pages_folder=str(PAGES_FOLDER),
+    meta_tags=application_meta_tags(),
 )
 
 app.title = "How bad was my crit in FFXIV?"
-server = app.server
+server = cast(Flask, app.server)
+
+
+def add_analysis_canonical_url(response: Response) -> Response:
+    """Add the route-specific Open Graph URL to analysis page responses."""
+    if response.mimetype == "text/html":
+        canonical_url = analysis_page_canonical_url(request.path)
+        if canonical_url is not None:
+            response.set_data(
+                add_canonical_url_meta_tag(
+                    response.get_data(as_text=True), canonical_url
+                )
+            )
+    return response
+
+
+server.after_request(add_analysis_canonical_url)
+
 
 app.layout = dmc.MantineProvider(
     dmc.AppShell(
