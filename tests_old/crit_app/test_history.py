@@ -3,7 +3,10 @@ from unittest.mock import patch
 
 import pytest
 
-from crit_app.util.history import serialize_analysis_history_record, upsert_local_store_record
+from crit_app.util.history import (
+    serialize_analysis_history_record,
+    upsert_local_store_record,
+)
 
 
 @pytest.mark.parametrize(
@@ -19,7 +22,9 @@ from crit_app.util.history import serialize_analysis_history_record, upsert_loca
 def test_serialize_analysis_history_record_phase_naming(phase, expected_suffix):
     """Test that the encounter name correctly includes phase information."""
     # Mock encounter_id_to_short_name to ensure consistent test behavior
-    with patch("crit_app.util.history.encounter_id_to_short_name", {123: "TestEncounter"}):
+    with patch(
+        "crit_app.util.history.encounter_id_to_short_name", {123: "TestEncounter"}
+    ):
         result = serialize_analysis_history_record(
             analysis_id="test1",
             analysis_scope="Player analysis",
@@ -49,7 +54,9 @@ def test_serialize_analysis_history_record_phase_naming(phase, expected_suffix):
     ],
     ids=["hierarchy_none", "hierarchy_parent", "hierarchy_child"],
 )
-def test_upsert_local_store_record_empty(hierarchy, analysis_id, analysis_scope, job, player_name):
+def test_upsert_local_store_record_empty(
+    hierarchy, analysis_id, analysis_scope, job, player_name
+):
     """Test that inserting into an empty list works with different hierarchy values."""
     # Initialize empty records
     local_store_records = []
@@ -219,7 +226,9 @@ def test_upsert_local_store_record_preserve_analysis_datetime():
     assert result1[0]["analysis_percentile"] == 0.85
 
     # Test 2: With preserve_analysis_datetime=True - analysis_datetime should NOT be updated
-    result2 = upsert_local_store_record(local_store_records.copy(), updated_record, preserve_analysis_datetime=True)
+    result2 = upsert_local_store_record(
+        local_store_records.copy(), updated_record, preserve_analysis_datetime=True
+    )
     assert result2[0]["analysis_datetime"] == old_datetime  # Should keep old datetime
     assert result2[0]["analysis_percentile"] == 0.85  # But should update other fields
 
@@ -259,7 +268,9 @@ def test_upsert_local_store_record_preserve_analysis_datetime_with_insert():
     }
 
     # Insert the record with preserve_analysis_datetime=True
-    result = upsert_local_store_record(local_store_records, new_record, preserve_analysis_datetime=True)
+    result = upsert_local_store_record(
+        local_store_records, new_record, preserve_analysis_datetime=True
+    )
 
     # Check that the new record was added with its original datetime (preserve flag shouldn't affect new records)
     assert len(result) == 2

@@ -32,7 +32,9 @@ def test_process_job_build_url_none_clicks():
         ("https://invalid-url.com/gearset/123456", "invalid", "Healer"),
     ],
 )
-def test_process_job_build_url_provider_detection(url, provider, selected_role, monkeypatch):
+def test_process_job_build_url_provider_detection(
+    url, provider, selected_role, monkeypatch
+):
     """Test that process_job_build_url correctly identifies the provider."""
     # Mock job_build_provider to return our expected values
     if provider == "invalid":
@@ -44,7 +46,9 @@ def test_process_job_build_url_provider_detection(url, provider, selected_role, 
         result = process_job_build_url(1, url, selected_role)
         assert result[0] == "Only etro.gg or xivgear.app is supported."
     else:
-        monkeypatch.setattr("crit_app.pages.analysis.job_build_provider", lambda x: (True, provider))
+        monkeypatch.setattr(
+            "crit_app.pages.analysis.job_build_provider", lambda x: (True, provider)
+        )
         # For this test, we don't care about the actual build calls, just that the right one is chosen
         monkeypatch.setattr(
             "crit_app.pages.analysis.etro_build",
@@ -109,7 +113,9 @@ provider_params = [
     provider_params,
     indirect=["build_response"],
 )
-def test_process_job_build_url_with_provider(build_response, provider_type, url, expected_hidden, monkeypatch):
+def test_process_job_build_url_with_provider(
+    build_response, provider_type, url, expected_hidden, monkeypatch
+):
     """Test process_job_build_url with different providers using parameterization."""
     selected_role = "Melee"
 
@@ -122,7 +128,9 @@ def test_process_job_build_url_with_provider(build_response, provider_type, url,
         ),
     )
     monkeypatch.setattr("crit_app.pages.analysis.etro_build", lambda x: build_response)
-    monkeypatch.setattr("crit_app.pages.analysis.xiv_gear_build", lambda x: build_response)
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.xiv_gear_build", lambda x: build_response
+    )
 
     # Call the function
     result = process_job_build_url(1, url, selected_role)
@@ -213,8 +221,12 @@ def test_process_job_build_url_errors(
     modified_response[1] = feedback
 
     # Mock the appropriate build function to return our modified fixture
-    monkeypatch.setattr("crit_app.pages.analysis.etro_build", lambda x: tuple(modified_response))
-    monkeypatch.setattr("crit_app.pages.analysis.xiv_gear_build", lambda x: tuple(modified_response))
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.etro_build", lambda x: tuple(modified_response)
+    )
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.xiv_gear_build", lambda x: tuple(modified_response)
+    )
 
     # Call the function
     result = process_job_build_url(1, url, selected_role)

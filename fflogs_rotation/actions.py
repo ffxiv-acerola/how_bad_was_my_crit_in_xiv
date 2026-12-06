@@ -469,7 +469,7 @@ class ActionTable(BuffQuery):
         # - Final phase of the fight.
         # - Final phase of a pull with a wipe.
         if (
-            self.phase < max(self.encounter_phases[self.encounter_id].keys())
+            self.phase < max(self.encounter_phases.keys())
             and len(self.phase_information) > self.phase
         ):
             phase_end_time = next(

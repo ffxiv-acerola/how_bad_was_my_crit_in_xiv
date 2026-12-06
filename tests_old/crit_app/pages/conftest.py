@@ -72,7 +72,19 @@ def mock_encounter_information(request):
 
     # Return error message if specified
     if error_message:
-        return (error_message, None, None, None, None, None, None, None, None, None, None)
+        return (
+            error_message,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
 
     if encounter_type == "single_phase":
         return (

@@ -19,11 +19,15 @@ from crit_app.util.api.job_build import (
 # Test cases
 xiv_gear_url_1 = "https://xivgear.app/?page=sl%7Ca8881f6f-9ab3-40cc-9931-7035021a3f1b"
 xiv_gear_url_2 = "https://xivgear.app/?page=bis%7Csch%7Cendwalker%7Canabaseios"
-xiv_gear_url_3 = "https://xivgear.app/?page=sl%7Cff8e55a8-a598-4bf3-abdd-bb40b66fa908&onlySetIndex=2"
+xiv_gear_url_3 = (
+    "https://xivgear.app/?page=sl%7Cff8e55a8-a598-4bf3-abdd-bb40b66fa908&onlySetIndex=2"
+)
 xiv_gear_url_4 = "https://xivgear.app/?page=bis|sch|endwalker|anabaseios"
 xiv_gear_url_5 = "https://invalidapp.com/?page=sl%7Cf9b260a9-650c-445a-b3eb-c56d8d968501&onlySetIndex=1"
 xiv_gear_url_6 = "https://xivgear.app/?page=sl%7Cinvalid-uuid&onlySetIndex=1"
-xiv_gear_url_7 = "https://xivgear.app/?page=sl|ff8e55a8-a598-4bf3-abdd-bb40b66fa908&selectedIndex=3"
+xiv_gear_url_7 = (
+    "https://xivgear.app/?page=sl|ff8e55a8-a598-4bf3-abdd-bb40b66fa908&selectedIndex=3"
+)
 xiv_gear_url_8 = "https://xivgear.app/sl/694df2d1-ee92-4180-b4bb-3bb553ec5111"
 xiv_gear_url_9 = "https://xivgear.app/#/sl/694df2d1-ee92-4180-b4bb-3bb553ec5111"
 xiv_gear_url_10 = "https://share.xivgear.app/share/694df2d1-ee92-4180-b4bb-3bb553ec5111"
@@ -168,7 +172,10 @@ def test_xiv_gear_build_filters_separator_sets():
     assert result[7:14] == (None, None, None, None, None, None, None)
     assert gear_sheet_store_data["gear_index"] == -1
     assert len(gear_sheet_store_data["data"]) == 2
-    assert all(build[1] == "2.50 FRU Weapon + Chaotic Legs" for build in gear_sheet_store_data["data"])
+    assert all(
+        build[1] == "2.50 FRU Weapon + Chaotic Legs"
+        for build in gear_sheet_store_data["data"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -191,7 +198,11 @@ def test_xiv_gear_build_filters_separator_sets():
         (xiv_gear_url_6, None, (None, None)),
         (xiv_gear_url_8, None, ("694df2d1-ee92-4180-b4bb-3bb553ec5111", "xivgear.app")),
         (xiv_gear_url_9, None, ("694df2d1-ee92-4180-b4bb-3bb553ec5111", "xivgear.app")),
-        (xiv_gear_url_10, None, ("694df2d1-ee92-4180-b4bb-3bb553ec5111", "xivgear.app")),
+        (
+            xiv_gear_url_10,
+            None,
+            ("694df2d1-ee92-4180-b4bb-3bb553ec5111", "xivgear.app"),
+        ),
         (
             xiv_gear_url_7,
             None,
@@ -270,18 +281,39 @@ def test_reconstruct_job_build_url(build_id, provider, expected_url):
     "job_build_url, expected_result",
     [
         # Valid etro.gg URLs
-        ("https://etro.gg/gearset/db9c3700-7722-423a-a170-68c221d014b7", (True, "etro.gg")),
-        ("http://etro.gg/gearset/db9c3700-7722-423a-a170-68c221d014b7", (True, "etro.gg")),
-        ("https://www.etro.gg/gearset/db9c3700-7722-423a-a170-68c221d014b7", (True, "etro.gg")),
+        (
+            "https://etro.gg/gearset/db9c3700-7722-423a-a170-68c221d014b7",
+            (True, "etro.gg"),
+        ),
+        (
+            "http://etro.gg/gearset/db9c3700-7722-423a-a170-68c221d014b7",
+            (True, "etro.gg"),
+        ),
+        (
+            "https://www.etro.gg/gearset/db9c3700-7722-423a-a170-68c221d014b7",
+            (True, "etro.gg"),
+        ),
         # Valid xivgear.app URLs
-        ("https://xivgear.app/?page=sl%7Ca8881f6f-9ab3-40cc-9931-7035021a3f1b", (True, "xivgear.app")),
-        ("http://xivgear.app/?page=bis%7Csch%7Cendwalker%7Canabaseios", (True, "xivgear.app")),
-        ("https://www.xivgear.app/?page=sl|ff8e55a8-a598-4bf3-abdd-bb40b66fa908", (True, "xivgear.app")),
+        (
+            "https://xivgear.app/?page=sl%7Ca8881f6f-9ab3-40cc-9931-7035021a3f1b",
+            (True, "xivgear.app"),
+        ),
+        (
+            "http://xivgear.app/?page=bis%7Csch%7Cendwalker%7Canabaseios",
+            (True, "xivgear.app"),
+        ),
+        (
+            "https://www.xivgear.app/?page=sl|ff8e55a8-a598-4bf3-abdd-bb40b66fa908",
+            (True, "xivgear.app"),
+        ),
         (xiv_gear_url_8, (True, "xivgear.app")),
         (xiv_gear_url_9, (True, "xivgear.app")),
         (xiv_gear_url_10, (True, "xivgear.app")),
         # Invalid URLs (wrong domain)
-        ("https://example.com/gearset/db9c3700-7722-423a-a170-68c221d014b7", (False, INVALID_BUILD_PROVIDER)),
+        (
+            "https://example.com/gearset/db9c3700-7722-423a-a170-68c221d014b7",
+            (False, INVALID_BUILD_PROVIDER),
+        ),
         ("https://etro-fake.gg/gearset/db9c3700", (False, INVALID_BUILD_PROVIDER)),
         ("https://fake-xivgear.app/?page=sl|uuid", (False, INVALID_BUILD_PROVIDER)),
         # Malformed URLs that should throw exceptions but be caught
@@ -305,7 +337,9 @@ def test_job_build_provider(job_build_url, expected_result):
     - Handle edge cases like URLs with no path or query parameters
     """
     result = job_build_provider(job_build_url)
-    assert result == expected_result, f"For URL '{job_build_url}': expected {expected_result}, got {result}"
+    assert (
+        result == expected_result
+    ), f"For URL '{job_build_url}': expected {expected_result}, got {result}"
 
 
 @pytest.mark.parametrize(
@@ -328,9 +362,15 @@ def test_job_build_provider_exception_handling(exception_type):
     1. Catches the exception
     2. Returns (False, INVALID_BUILD_PROVIDER)
     """
-    with patch("crit_app.util.api.job_build.urlparse", side_effect=exception_type("Test exception")):
+    with patch(
+        "crit_app.util.api.job_build.urlparse",
+        side_effect=exception_type("Test exception"),
+    ):
         result = job_build_provider("https://etro.gg/test")
-        assert result == (False, INVALID_BUILD_PROVIDER), f"Failed to handle {exception_type.__name__} properly"
+        assert result == (
+            False,
+            INVALID_BUILD_PROVIDER,
+        ), f"Failed to handle {exception_type.__name__} properly"
 
 
 @pytest.mark.parametrize(
@@ -399,7 +439,9 @@ def test_parse_and_validate_etro_url(etro_url, expected_result):
     - URLs with query parameters
     """
     result = _parse_and_validate_etro_url(etro_url)
-    assert result == expected_result, f"For URL '{etro_url}': expected {expected_result}, got {result}"
+    assert (
+        result == expected_result
+    ), f"For URL '{etro_url}': expected {expected_result}, got {result}"
 
 
 @pytest.mark.parametrize(
@@ -420,9 +462,15 @@ def test_parse_and_validate_etro_url_exception_handling(exception_type):
     This test mocks urllib.parse.urlparse to raise various exceptions
     and verifies that the function catches them and returns the appropriate error.
     """
-    with patch("crit_app.util.api.job_build.urlparse", side_effect=exception_type("Test exception")):
+    with patch(
+        "crit_app.util.api.job_build.urlparse",
+        side_effect=exception_type("Test exception"),
+    ):
         result = _parse_and_validate_etro_url("https://etro.gg/gearset/some-id")
-        assert result == (None, ERROR_CODE_MAP[3]), f"Failed to handle {exception_type.__name__} properly"
+        assert result == (
+            None,
+            ERROR_CODE_MAP[3],
+        ), f"Failed to handle {exception_type.__name__} properly"
 
 
 @pytest.mark.parametrize(
@@ -456,7 +504,9 @@ def test_parse_and_validate_etro_url_exception_handling(exception_type):
         ),
     ],
 )
-def test_etro_build_error_cases(test_scenario, mock_url_return, mock_query_return, expected_error):
+def test_etro_build_error_cases(
+    test_scenario, mock_url_return, mock_query_return, expected_error
+):
     """
     Test all error cases in etro_build function.
 
@@ -470,10 +520,16 @@ def test_etro_build_error_cases(test_scenario, mock_url_return, mock_query_retur
     - All other return values are None
     - The correct length of 15 elements in all return cases
     """
-    with patch("crit_app.util.api.job_build._parse_and_validate_etro_url", return_value=mock_url_return):
+    with patch(
+        "crit_app.util.api.job_build._parse_and_validate_etro_url",
+        return_value=mock_url_return,
+    ):
         # Only set up the second mock if we're testing API errors
         if mock_url_return[1] == "":
-            with patch("crit_app.util.api.job_build._query_etro_stats", return_value=mock_query_return):
+            with patch(
+                "crit_app.util.api.job_build._query_etro_stats",
+                return_value=mock_query_return,
+            ):
                 result = etro_build("https://etro.gg/some-test-url")
 
                 # Check return format and values
@@ -481,14 +537,18 @@ def test_etro_build_error_cases(test_scenario, mock_url_return, mock_query_retur
                 assert len(result) == 15, "Result tuple should have 15 elements"
 
                 # Check expected values
-                assert result[0] is False, f"For {test_scenario}, success should be False"
+                assert (
+                    result[0] is False
+                ), f"For {test_scenario}, success should be False"
                 assert (
                     result[1] == expected_error
                 ), f"For {test_scenario}, expected error '{expected_error}', got '{result[1]}'"
 
                 # All other values should be None
                 for i in range(2, 15):
-                    assert result[i] is None, f"For {test_scenario}, result[{i}] should be None, got {result[i]}"
+                    assert (
+                        result[i] is None
+                    ), f"For {test_scenario}, result[{i}] should be None, got {result[i]}"
         else:
             result = etro_build("https://etro.gg/some-test-url")
 
@@ -504,7 +564,9 @@ def test_etro_build_error_cases(test_scenario, mock_url_return, mock_query_retur
 
             # All other values should be None
             for i in range(2, 15):
-                assert result[i] is None, f"For {test_scenario}, result[{i}] should be None, got {result[i]}"
+                assert (
+                    result[i] is None
+                ), f"For {test_scenario}, result[{i}] should be None, got {result[i]}"
 
 
 @pytest.mark.parametrize(
@@ -513,21 +575,33 @@ def test_etro_build_error_cases(test_scenario, mock_url_return, mock_query_retur
         # Invalid URL cases
         (
             "Invalid domain",
-            (ERROR_CODE_MAP[1], None, 0),  # _parse_and_validate_xiv_gear_url returns error
+            (
+                ERROR_CODE_MAP[1],
+                None,
+                0,
+            ),  # _parse_and_validate_xiv_gear_url returns error
             None,  # Not used in this scenario
             False,  # require_sheet_selection
             ERROR_CODE_MAP[1],  # Expected error message
         ),
         (
             "Invalid UUID format",
-            (ERROR_CODE_MAP[2], None, 0),  # _parse_and_validate_xiv_gear_url returns error
+            (
+                ERROR_CODE_MAP[2],
+                None,
+                0,
+            ),  # _parse_and_validate_xiv_gear_url returns error
             None,  # Not used in this scenario
             False,  # require_sheet_selection
             ERROR_CODE_MAP[2],  # Expected error message
         ),
         (
             "URL parsing error",
-            (ERROR_CODE_MAP[3], None, 0),  # _parse_and_validate_xiv_gear_url returns error
+            (
+                ERROR_CODE_MAP[3],
+                None,
+                0,
+            ),  # _parse_and_validate_xiv_gear_url returns error
             None,  # Not used in this scenario
             False,  # require_sheet_selection
             ERROR_CODE_MAP[3],  # Expected error message
@@ -544,14 +618,21 @@ def test_etro_build_error_cases(test_scenario, mock_url_return, mock_query_retur
         (
             "Sheet selection required",
             ("", "valid-uuid", -1),  # Valid URL, no gear index specified
-            ("", [{"mock": "gear_set"}, {"mock": "gear_set2"}]),  # Valid API response with mock gear sets
+            (
+                "",
+                [{"mock": "gear_set"}, {"mock": "gear_set2"}],
+            ),  # Valid API response with mock gear sets
             True,  # require_sheet_selection = True
             "A specific gear set must be linked, not the whole sheet.",  # Expected error
         ),
     ],
 )
 def test_xiv_gear_build_error_cases(
-    test_scenario, mock_url_return, mock_query_return, require_sheet_selection, expected_error
+    test_scenario,
+    mock_url_return,
+    mock_query_return,
+    require_sheet_selection,
+    expected_error,
 ):
     """
     Test all error cases in xiv_gear_build function.
@@ -566,20 +647,35 @@ def test_xiv_gear_build_error_cases(
     - The correct error message is returned
     - All other return values are set correctly for the error case
     """
-    with patch("crit_app.util.api.job_build._parse_and_validate_xiv_gear_url", return_value=mock_url_return):
+    with patch(
+        "crit_app.util.api.job_build._parse_and_validate_xiv_gear_url",
+        return_value=mock_url_return,
+    ):
         # Only set up the second mock if we're testing API errors or sheet selection
         if mock_url_return[0] == "":
-            with patch("crit_app.util.api.job_build._query_xiv_gear_sets", return_value=mock_query_return):
-                result = xiv_gear_build("https://xivgear.app/some-test-url", require_sheet_selection)
+            with patch(
+                "crit_app.util.api.job_build._query_xiv_gear_sets",
+                return_value=mock_query_return,
+            ):
+                result = xiv_gear_build(
+                    "https://xivgear.app/some-test-url", require_sheet_selection
+                )
 
                 # Check return format and values
                 assert isinstance(result, tuple), "Result should be a tuple"
-                assert len(result) == 15, f"Result tuple should have 15 elements for '{test_scenario}'"
+                assert (
+                    len(result) == 15
+                ), f"Result tuple should have 15 elements for '{test_scenario}'"
 
                 # For the sheet selection case and API errors
-                if test_scenario == "Sheet selection required" or test_scenario == "API query failure":
+                if (
+                    test_scenario == "Sheet selection required"
+                    or test_scenario == "API query failure"
+                ):
                     # Check expected values
-                    assert result[0] is False, f"For {test_scenario}, success should be False"
+                    assert (
+                        result[0] is False
+                    ), f"For {test_scenario}, success should be False"
                     assert (
                         result[1] == expected_error
                     ), f"For {test_scenario}, expected error '{expected_error}', got '{result[1]}'"
@@ -591,16 +687,25 @@ def test_xiv_gear_build_error_cases(
                     assert result[5] is None, "job-build-name-div should be None"
 
         else:
-            with patch("crit_app.util.api.job_build._query_xiv_gear_sets", return_value=("", None)):
+            with patch(
+                "crit_app.util.api.job_build._query_xiv_gear_sets",
+                return_value=("", None),
+            ):
                 # For URL parsing errors
-                result = xiv_gear_build("https://xivgear.app/some-test-url", require_sheet_selection)
+                result = xiv_gear_build(
+                    "https://xivgear.app/some-test-url", require_sheet_selection
+                )
 
                 # Check return format and values for URL validation errors
                 assert isinstance(result, tuple), "Result should be a tuple"
-                assert len(result) == 15, f"Result tuple should have 15 elements for '{test_scenario}'"
+                assert (
+                    len(result) == 15
+                ), f"Result tuple should have 15 elements for '{test_scenario}'"
 
                 # Check expected values
-                assert result[0] is False, f"For {test_scenario}, success should be False"
+                assert (
+                    result[0] is False
+                ), f"For {test_scenario}, success should be False"
                 assert (
                     result[1] == expected_error
                 ), f"For {test_scenario}, expected error '{expected_error}', got '{result[1]}'"

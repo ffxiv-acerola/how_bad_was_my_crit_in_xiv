@@ -317,7 +317,9 @@ def test_load_default_gearset(
     expected_options = create_gearset_selector_options(gearsets_input)
 
     # Calculate expected gearset data (with correct selection state)
-    expected_gearsets_data = set_is_selected_fields(gearsets_input, expected_selected_index)
+    expected_gearsets_data = set_is_selected_fields(
+        gearsets_input, expected_selected_index
+    )
 
     # Call the function under test
     (
@@ -623,9 +625,15 @@ def test_save_new_gearset(
         # 1. Select first item (Tank) in multi-list
         (
             [True, False],  # Radio values (first is selected)
-            [{"index": 0, "type": "gearset-select"}, {"index": 1, "type": "gearset-select"}],  # Radio IDs
+            [
+                {"index": 0, "type": "gearset-select"},
+                {"index": 1, "type": "gearset-select"},
+            ],  # Radio IDs
             SAVED_GEARSETS_MULTI,
-            {"prop_id": '{"index":0,"type":"gearset-select"}.value', "value": True},  # Trigger info
+            {
+                "prop_id": '{"index":0,"type":"gearset-select"}.value',
+                "value": True,
+            },  # Trigger info
             "Tank",
             3000,
             2000,
@@ -639,7 +647,10 @@ def test_save_new_gearset(
         # 2. Select second item (Healer) in multi-list
         (
             [False, True],
-            [{"index": 0, "type": "gearset-select"}, {"index": 1, "type": "gearset-select"}],
+            [
+                {"index": 0, "type": "gearset-select"},
+                {"index": 1, "type": "gearset-select"},
+            ],
             SAVED_GEARSETS_MULTI,
             {"prop_id": '{"index":1,"type":"gearset-select"}.value', "value": True},
             "Healer",
@@ -670,10 +681,19 @@ def test_save_new_gearset(
         ),
         # 4. Select item when list has pre-selected item (should load clicked item)
         (
-            [True, False],  # Simulate clicking the first radio, even though second was pre-selected
-            [{"index": 0, "type": "gearset-select"}, {"index": 1, "type": "gearset-select"}],
+            [
+                True,
+                False,
+            ],  # Simulate clicking the first radio, even though second was pre-selected
+            [
+                {"index": 0, "type": "gearset-select"},
+                {"index": 1, "type": "gearset-select"},
+            ],
             PRE_SELECTED_GEARSETS,  # Has Healer pre-selected
-            {"prop_id": '{"index":0,"type":"gearset-select"}.value', "value": True},  # Trigger for first item (Tank)
+            {
+                "prop_id": '{"index":0,"type":"gearset-select"}.value',
+                "value": True,
+            },  # Trigger for first item (Tank)
             "Tank",
             3000,
             2000,
@@ -686,7 +706,9 @@ def test_save_new_gearset(
         ),
     ],
 )
-@patch("crit_app.callbacks.gearset_callbacks.ctx")  # Mock dash.ctx in the correct module
+@patch(
+    "crit_app.callbacks.gearset_callbacks.ctx"
+)  # Mock dash.ctx in the correct module
 def test_load_selected_gearset(
     mock_ctx,
     radio_values,
@@ -894,13 +916,18 @@ UPDATE_STATS_HEALER = {
             ],
             [  # Options updated to reflect role change
                 {"label": "No Default", "value": "-1"},
-                {"label": "Default Tank (Healer)", "value": "0"},  # Role updated in label
+                {
+                    "label": "Default Tank (Healer)",
+                    "value": "0",
+                },  # Role updated in label
                 {"label": "Healer Set (Healer)", "value": "1"},
             ],
         ),
     ],
 )
-@patch("crit_app.callbacks.gearset_callbacks.ctx")  # Mock dash.ctx in the correct module
+@patch(
+    "crit_app.callbacks.gearset_callbacks.ctx"
+)  # Mock dash.ctx in the correct module
 def test_update_gearset_success(
     mock_ctx,
     n_clicks_list,
@@ -916,7 +943,11 @@ def test_update_gearset_success(
     # Simulate the structure of ctx.inputs_list for the ALL pattern matching
     mock_ctx.inputs_list = [
         [
-            {"id": {"index": i, "type": "gearset-update"}, "property": "n_clicks", "value": n_clicks}
+            {
+                "id": {"index": i, "type": "gearset-update"},
+                "property": "n_clicks",
+                "value": n_clicks,
+            }
             for i, n_clicks in enumerate(n_clicks_list)
         ]
     ]
@@ -949,14 +980,20 @@ def test_update_gearset_success(
         # 4. Attempt update with invalid index
         (
             [None, None, 1],  # Clicked hypothetical third button
-            {"type": "gearset-update", "index": 2},  # Index 2 is out of bounds for SAVED_GEARSETS_MULTI
+            {
+                "type": "gearset-update",
+                "index": 2,
+            },  # Index 2 is out of bounds for SAVED_GEARSETS_MULTI
             SAVED_GEARSETS_MULTI,
             UPDATE_STATS_TANK,
         ),
         # 5. Attempt update with no clicks
         (
             [None, None],  # No clicks
-            {"type": "gearset-update", "index": 0},  # Trigger info doesn't matter if no clicks
+            {
+                "type": "gearset-update",
+                "index": 0,
+            },  # Trigger info doesn't matter if no clicks
             SAVED_GEARSETS_MULTI,
             UPDATE_STATS_TANK,
         ),
@@ -990,7 +1027,9 @@ def test_update_gearset_success(
         ),
     ],
 )
-@patch("crit_app.callbacks.gearset_callbacks.ctx")  # Mock dash.ctx in the correct module
+@patch(
+    "crit_app.callbacks.gearset_callbacks.ctx"
+)  # Mock dash.ctx in the correct module
 def test_update_gearset_prevent_update(
     mock_ctx,
     n_clicks_list,
@@ -1004,7 +1043,11 @@ def test_update_gearset_prevent_update(
     # Simulate the structure of ctx.inputs_list for the ALL pattern matching
     mock_ctx.inputs_list = [
         [
-            {"id": {"index": i, "type": "gearset-update"}, "property": "n_clicks", "value": n_clicks}
+            {
+                "id": {"index": i, "type": "gearset-update"},
+                "property": "n_clicks",
+                "value": n_clicks,
+            }
             for i, n_clicks in enumerate(n_clicks_list)
         ]
     ]
@@ -1133,7 +1176,9 @@ SAVED_GEARSETS_ONE_DEFAULT_0 = [
         ),
     ],
 )
-@patch("crit_app.callbacks.gearset_callbacks.ctx")  # Mock dash.ctx in the correct module
+@patch(
+    "crit_app.callbacks.gearset_callbacks.ctx"
+)  # Mock dash.ctx in the correct module
 def test_delete_gearset_success(
     mock_ctx,
     n_clicks_list,
@@ -1151,7 +1196,11 @@ def test_delete_gearset_success(
     # Simulate the structure of ctx.inputs_list for the ALL pattern matching
     mock_ctx.inputs_list = [
         [
-            {"id": {"index": i, "type": "gearset-delete"}, "property": "n_clicks", "value": n_clicks}
+            {
+                "id": {"index": i, "type": "gearset-delete"},
+                "property": "n_clicks",
+                "value": n_clicks,
+            }
             for i, n_clicks in enumerate(n_clicks_list)
         ]
     ]
@@ -1184,7 +1233,10 @@ def test_delete_gearset_success(
         # 1. No clicks
         (
             [None, None],
-            {"type": "gearset-delete", "index": 0},  # Trigger info doesn't matter if no clicks
+            {
+                "type": "gearset-delete",
+                "index": 0,
+            },  # Trigger info doesn't matter if no clicks
             SAVED_GEARSETS_MULTI,
             0,
         ),
@@ -1232,7 +1284,9 @@ def test_delete_gearset_success(
         ),
     ],
 )
-@patch("crit_app.callbacks.gearset_callbacks.ctx")  # Mock dash.ctx in the correct module
+@patch(
+    "crit_app.callbacks.gearset_callbacks.ctx"
+)  # Mock dash.ctx in the correct module
 def test_delete_gearset_prevent_update(
     mock_ctx,
     n_clicks_list,
@@ -1246,7 +1300,11 @@ def test_delete_gearset_prevent_update(
     # Simulate the structure of ctx.inputs_list for the ALL pattern matching
     mock_ctx.inputs_list = [
         [
-            {"id": {"index": i, "type": "gearset-delete"}, "property": "n_clicks", "value": n_clicks}
+            {
+                "id": {"index": i, "type": "gearset-delete"},
+                "property": "n_clicks",
+                "value": n_clicks,
+            }
             for i, n_clicks in enumerate(n_clicks_list)
         ]
     ]
@@ -1272,49 +1330,313 @@ SAVED_GEARSETS_BELOW_LIMIT = [{"name": f"Set {i}"} for i in range(24)]
     "role, gearset_name, main_stat_valid, ten_valid, det_valid, speed_valid, crt_valid, dh_valid, wd_valid, saved_gearsets, expected_disabled",
     [
         # 1. Valid Tank input, below limit
-        ("Tank", "My Tank Set", True, True, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, False),
+        (
+            "Tank",
+            "My Tank Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            False,
+        ),
         # 2. Valid Healer input, below limit
-        ("Healer", "My Healer Set", True, True, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, False),
+        (
+            "Healer",
+            "My Healer Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            False,
+        ),
         # 3. Valid Tank input, at limit
-        ("Tank", "My Tank Set", True, True, True, True, True, True, True, SAVED_GEARSETS_LIMIT, True),
+        (
+            "Tank",
+            "My Tank Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_LIMIT,
+            True,
+        ),
         # 4. Valid Healer input, at limit
-        ("Healer", "My Healer Set", True, True, True, True, True, True, True, SAVED_GEARSETS_LIMIT, True),
+        (
+            "Healer",
+            "My Healer Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_LIMIT,
+            True,
+        ),
         # 5. Missing name
-        ("Tank", "", True, True, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 6. Whitespace name
-        ("Tank", "   ", True, True, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "   ",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 7. Missing role
-        (None, "My Set", True, True, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            None,
+            "My Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 8. Unsupported role
-        ("Unsupported", "My Set", True, True, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Unsupported",
+            "My Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 9. Invalid main stat (Tank)
-        ("Tank", "My Tank Set", False, True, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "My Tank Set",
+            False,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 10. Invalid tenacity (Tank)
-        ("Tank", "My Tank Set", True, False, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "My Tank Set",
+            True,
+            False,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 11. Invalid determination (Tank)
-        ("Tank", "My Tank Set", True, True, False, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "My Tank Set",
+            True,
+            True,
+            False,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 12. Invalid speed (Tank)
-        ("Tank", "My Tank Set", True, True, True, False, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "My Tank Set",
+            True,
+            True,
+            True,
+            False,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 13. Invalid crit (Tank)
-        ("Tank", "My Tank Set", True, True, True, True, False, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "My Tank Set",
+            True,
+            True,
+            True,
+            True,
+            False,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 14. Invalid dh (Tank)
-        ("Tank", "My Tank Set", True, True, True, True, True, False, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "My Tank Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            False,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 15. Invalid wd (Tank)
-        ("Tank", "My Tank Set", True, True, True, True, True, True, False, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Tank",
+            "My Tank Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            False,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 16. Invalid main stat (Healer)
-        ("Healer", "My Healer Set", False, True, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Healer",
+            "My Healer Set",
+            False,
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 17. Invalid tenacity (Healer) - Should be ignored, button enabled
-        ("Healer", "My Healer Set", True, False, True, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, False),
+        (
+            "Healer",
+            "My Healer Set",
+            True,
+            False,
+            True,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            False,
+        ),
         # 18. Invalid determination (Healer)
-        ("Healer", "My Healer Set", True, True, False, True, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Healer",
+            "My Healer Set",
+            True,
+            True,
+            False,
+            True,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 19. Invalid speed (Healer)
-        ("Healer", "My Healer Set", True, True, True, False, True, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Healer",
+            "My Healer Set",
+            True,
+            True,
+            True,
+            False,
+            True,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 20. Invalid crit (Healer)
-        ("Healer", "My Healer Set", True, True, True, True, False, True, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Healer",
+            "My Healer Set",
+            True,
+            True,
+            True,
+            True,
+            False,
+            True,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 21. Invalid dh (Healer)
-        ("Healer", "My Healer Set", True, True, True, True, True, False, True, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Healer",
+            "My Healer Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            False,
+            True,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 22. Invalid wd (Healer)
-        ("Healer", "My Healer Set", True, True, True, True, True, True, False, SAVED_GEARSETS_BELOW_LIMIT, True),
+        (
+            "Healer",
+            "My Healer Set",
+            True,
+            True,
+            True,
+            True,
+            True,
+            True,
+            False,
+            SAVED_GEARSETS_BELOW_LIMIT,
+            True,
+        ),
         # 23. Empty gearset list, valid inputs
         ("Tank", "My Tank Set", True, True, True, True, True, True, True, [], False),
         # 24. None gearset list, valid inputs

@@ -15,8 +15,7 @@ class DummyAction(ActionTable):
     def __init__(
         self,
     ):
-        # encounter_phases is not used directly by _process_fight_data.
-        self.encounter_phases = {1: {1: "Phase 1", 2: "Phase 2", 3: "Phase 3"}}
+        self.encounter_phases = {1: "Phase 1", 2: "Phase 2", 3: "Phase 3"}
 
     def _fetch_phase_downtime(self, headers={}, phase_start_time=0, phase_end_time=0):
         # Return a dummy dict structure for downtime extraction.

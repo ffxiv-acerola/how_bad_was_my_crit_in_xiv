@@ -23,26 +23,43 @@ def compare_party_job_info(quick_build_data, party_accordion_children, job_infor
 
     # We can't easily check the accordion children structure since it's complex
     # but we can verify it's not empty when job information is present
-    assert len(party_accordion_children) > 0, "Party accordion should not be empty with valid job information"
+    assert (
+        len(party_accordion_children) > 0
+    ), "Party accordion should not be empty with valid job information"
 
 
 @pytest.mark.parametrize(
     "mock_encounter_information, fflogs_url, expected_phase_options_length, expected_report_id",
     [
         (
-            {"type": "multi_phase", "fight_id": 18, "encounter_name": "Sugar Riot", "encounter_id": 98},
+            {
+                "type": "multi_phase",
+                "fight_id": 18,
+                "encounter_name": "Sugar Riot",
+                "encounter_id": 98,
+            },
             "https://www.fflogs.com/reports/3BgZa1FqCM6VLfvD?fight=18&type=damage-done",
             3,
             "3BgZa1FqCM6VLfvD",
         ),
         (
-            {"type": "multi_phase", "fight_id": 18, "encounter_name": "Sugar Riot", "encounter_id": 98},
+            {
+                "type": "multi_phase",
+                "fight_id": 18,
+                "encounter_name": "Sugar Riot",
+                "encounter_id": 98,
+            },
             "https://www.fflogs.com/reports/3BgZa1FqCM6VLfvD?fight=last&type=damage-done",
             3,
             "3BgZa1FqCM6VLfvD",
         ),
         (
-            {"type": "multi_phase", "fight_id": 42, "encounter_name": "Howling Blade", "encounter_id": 100},
+            {
+                "type": "multi_phase",
+                "fight_id": 42,
+                "encounter_name": "Howling Blade",
+                "encounter_id": 100,
+            },
             "https://www.fflogs.com/reports/BVvWN7kwGAnFYyTD?fight=42&type=damage-done",
             3,
             "BVvWN7kwGAnFYyTD",
@@ -51,7 +68,11 @@ def compare_party_job_info(quick_build_data, party_accordion_children, job_infor
     indirect=["mock_encounter_information"],
 )
 def test_party_fflogs_process_correct_input(
-    mock_encounter_information, fflogs_url, expected_phase_options_length, expected_report_id, monkeypatch
+    mock_encounter_information,
+    fflogs_url,
+    expected_phase_options_length,
+    expected_report_id,
+    monkeypatch,
 ):
     """Test processing of fflogs URL with correct input for party analysis."""
 
@@ -60,10 +81,15 @@ def test_party_fflogs_process_correct_input(
     n_clicks = 1
 
     # Mock the encounter_information function to return our fixture data
-    monkeypatch.setattr("crit_app.pages.party_analysis.encounter_information", lambda *args: mock_encounter_information)
+    monkeypatch.setattr(
+        "crit_app.pages.party_analysis.encounter_information",
+        lambda *args: mock_encounter_information,
+    )
 
     # Mock update_encounter_table to do nothing
-    monkeypatch.setattr("crit_app.pages.party_analysis.update_encounter_table", lambda *args: None)
+    monkeypatch.setattr(
+        "crit_app.pages.party_analysis.update_encounter_table", lambda *args: None
+    )
     monkeypatch.setattr(
         "crit_app.pages.party_analysis.create_quick_build_table_data",
         lambda *args: [{"job_build_url": ""}] * len(mock_encounter_information[4]),
@@ -92,17 +118,24 @@ def test_party_fflogs_process_correct_input(
 
     # Assertions
     assert feedback == [], "There should be no feedback for valid input"
-    assert expected_encounter_name == encounter_name, f"Encounter name should be '{expected_encounter_name}'"
+    assert (
+        expected_encounter_name == encounter_name
+    ), f"Encounter name should be '{expected_encounter_name}'"
     assert (
         len(phase_select_options) == expected_phase_options_length
     ), f"Expected {expected_phase_options_length} phase options"
 
     # Check visibility of phase selector based on phase count
     expected_phase_hidden = True if len(phase_select_options) == 1 else False
-    assert phase_select_hidden == expected_phase_hidden, "Phase selector visibility is incorrect"
+    assert (
+        phase_select_hidden == expected_phase_hidden
+    ), "Phase selector visibility is incorrect"
 
     # Check that the fflogs data was properly extracted
-    assert fflogs_party_encounter == {"fight_id": expected_fight_id, "report_id": expected_report_id}
+    assert fflogs_party_encounter == {
+        "fight_id": expected_fight_id,
+        "report_id": expected_report_id,
+    }
 
     # Verify the party data is present
     job_information = mock_encounter_information[4]
@@ -150,7 +183,10 @@ def test_party_fflogs_process_parse_errors(error_code, url, monkeypatch):
     error_message = FFLOGS_ERROR_MAPPING[error_code]
 
     # Mock parse_fflogs_url to return an error
-    monkeypatch.setattr("crit_app.pages.party_analysis.parse_fflogs_url", lambda *args: (None, None, error_message))
+    monkeypatch.setattr(
+        "crit_app.pages.party_analysis.parse_fflogs_url",
+        lambda *args: (None, None, error_message),
+    )
 
     # Call the function
     result = party_fflogs_process(n_clicks, url, fflogs_data)
@@ -182,11 +218,29 @@ def test_party_fflogs_process_encounter_info_errors(error_message, monkeypatch):
     fflogs_data = None
 
     # Mock parse_fflogs_url to return valid data
-    monkeypatch.setattr("crit_app.pages.party_analysis.parse_fflogs_url", lambda *args: ("abc123", 42, ""))
+    monkeypatch.setattr(
+        "crit_app.pages.party_analysis.parse_fflogs_url",
+        lambda *args: ("abc123", 42, ""),
+    )
 
     # Mock encounter_information to return an error
-    mock_error_return = (error_message, None, None, None, None, None, None, None, None, None, None)
-    monkeypatch.setattr("crit_app.pages.party_analysis.encounter_information", lambda *args: mock_error_return)
+    mock_error_return = (
+        error_message,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    monkeypatch.setattr(
+        "crit_app.pages.party_analysis.encounter_information",
+        lambda *args: mock_error_return,
+    )
 
     # Call the function
     result = party_fflogs_process(n_clicks, url, fflogs_data)
@@ -201,11 +255,17 @@ def test_party_fflogs_process_encounter_info_errors(error_message, monkeypatch):
 @pytest.mark.parametrize(
     "mock_encounter_information",
     [
-        {"type": "single_phase", "encounter_id": -1, "encounter_name": "Unsupported Encounter"},
+        {
+            "type": "single_phase",
+            "encounter_id": -1,
+            "encounter_name": "Unsupported Encounter",
+        },
     ],
     indirect=True,
 )
-def test_party_fflogs_process_unsupported_encounter(mock_encounter_information, monkeypatch):
+def test_party_fflogs_process_unsupported_encounter(
+    mock_encounter_information, monkeypatch
+):
     """Test handling of unsupported encounter IDs."""
     # Import inside the test
     with patch("dash.register_page"):
@@ -217,17 +277,25 @@ def test_party_fflogs_process_unsupported_encounter(mock_encounter_information, 
     fflogs_data = None
 
     # Mock parse_fflogs_url to return valid data
-    monkeypatch.setattr("crit_app.pages.party_analysis.parse_fflogs_url", lambda *args: ("abc123", -1, ""))
+    monkeypatch.setattr(
+        "crit_app.pages.party_analysis.parse_fflogs_url",
+        lambda *args: ("abc123", -1, ""),
+    )
 
     # Mock encounter_information to return our fixture data
-    monkeypatch.setattr("crit_app.pages.party_analysis.encounter_information", lambda *args: mock_encounter_information)
+    monkeypatch.setattr(
+        "crit_app.pages.party_analysis.encounter_information",
+        lambda *args: mock_encounter_information,
+    )
 
     # Call the function
     result = party_fflogs_process(n_clicks, url, fflogs_data)
 
     # First element should contain feedback about unsupported encounter
     assert "Sorry," in result[0], "Should show unsupported encounter message"
-    assert mock_encounter_information[7] in result[0], f"Should mention encounter name {mock_encounter_information[7]}"
+    assert (
+        mock_encounter_information[7] in result[0]
+    ), f"Should mention encounter name {mock_encounter_information[7]}"
 
     # URL should be marked as invalid
     assert result[1] is False, "URL should be marked as invalid"

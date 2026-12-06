@@ -180,7 +180,9 @@ def test_valid_weapon_damage(weapon_damage, expected):
 def test_page_title_invalid_id(analysis_id, expected_title, monkeypatch):
     """Test page_title function when analysis ID is invalid or missing."""
     # Mock check_valid_player_analysis_id to return False
-    with patch("crit_app.pages.analysis.check_valid_player_analysis_id", return_value=False):
+    with patch(
+        "crit_app.pages.analysis.check_valid_player_analysis_id", return_value=False
+    ):
         assert page_title(analysis_id) == expected_title
 
 
@@ -203,9 +205,16 @@ def test_page_title_valid_id(analysis_id, player_info, expected_title):
     """Test page_title function with a valid analysis ID."""
     # Mock the required functions to return test data
     with (
-        patch("crit_app.pages.analysis.check_valid_player_analysis_id", return_value=True),
-        patch("crit_app.pages.analysis.player_analysis_meta_info", return_value=player_info),
-        patch("crit_app.pages.analysis.abbreviated_job_map", {"WAR": "war", "WHM": "whm"}),
+        patch(
+            "crit_app.pages.analysis.check_valid_player_analysis_id", return_value=True
+        ),
+        patch(
+            "crit_app.pages.analysis.player_analysis_meta_info",
+            return_value=player_info,
+        ),
+        patch(
+            "crit_app.pages.analysis.abbreviated_job_map", {"WAR": "war", "WHM": "whm"}
+        ),
         patch(
             "crit_app.pages.analysis.format_kill_time_str",
             side_effect=lambda t: f"{t//60}:{t%60:02d}",
@@ -225,8 +234,14 @@ def test_page_title_valid_id(analysis_id, player_info, expected_title):
 def test_metas_function(analysis_id, valid_id, player_info):
     """Test the metas function generates the correct meta tags."""
     with (
-        patch("crit_app.pages.analysis.check_valid_player_analysis_id", return_value=valid_id),
-        patch("crit_app.pages.analysis.player_analysis_meta_info", return_value=player_info),
+        patch(
+            "crit_app.pages.analysis.check_valid_player_analysis_id",
+            return_value=valid_id,
+        ),
+        patch(
+            "crit_app.pages.analysis.player_analysis_meta_info",
+            return_value=player_info,
+        ),
         patch("crit_app.pages.analysis.abbreviated_job_map", {"WAR": "war"}),
         patch("crit_app.pages.analysis.format_kill_time_str", return_value="6:00"),
     ):
@@ -237,12 +252,16 @@ def test_metas_function(analysis_id, valid_id, player_info):
         assert all(isinstance(tag, dict) for tag in result)
 
         # Check specific meta tags
-        viewport_tag = next((tag for tag in result if tag.get("name") == "viewport"), None)
+        viewport_tag = next(
+            (tag for tag in result if tag.get("name") == "viewport"), None
+        )
         assert viewport_tag is not None
         assert viewport_tag["content"] == "width=device-width, initial-scale=1"
 
         # Check twitter and og tags exist
-        twitter_tags = [tag for tag in result if tag.get("property", "").startswith("twitter:")]
+        twitter_tags = [
+            tag for tag in result if tag.get("property", "").startswith("twitter:")
+        ]
         og_tags = [tag for tag in result if tag.get("property", "").startswith("og:")]
         assert len(twitter_tags) > 0
         assert len(og_tags) > 0
@@ -254,8 +273,30 @@ def test_metas_function(analysis_id, valid_id, player_info):
         (
             {
                 "data": [
-                    ("PLD", "Tank Build 1", "Tank", 3000, 1000, 2500, 2000, 400, 120, 1200),
-                    ("WAR", "Tank Build 2", "Tank", 3100, 950, 2600, 1900, 450, 125, 1250),
+                    (
+                        "PLD",
+                        "Tank Build 1",
+                        "Tank",
+                        3000,
+                        1000,
+                        2500,
+                        2000,
+                        400,
+                        120,
+                        1200,
+                    ),
+                    (
+                        "WAR",
+                        "Tank Build 2",
+                        "Tank",
+                        3100,
+                        950,
+                        2600,
+                        1900,
+                        450,
+                        125,
+                        1250,
+                    ),
                 ],
                 "gear_index": 0,
             },
@@ -268,9 +309,42 @@ def test_metas_function(analysis_id, valid_id, player_info):
         (
             {
                 "data": [
-                    ("DRG", "Melee Build 1", "Melee", 3100, 1200, 2700, 2200, 600, 140, 400),
-                    ("NIN", "Melee Build 2", "Melee", 3050, 1250, 2650, 2250, 650, 145, 400),
-                    ("MNK", "Melee Build 3", "Melee", 3200, 1100, 2800, 2150, 550, 142, 400),
+                    (
+                        "DRG",
+                        "Melee Build 1",
+                        "Melee",
+                        3100,
+                        1200,
+                        2700,
+                        2200,
+                        600,
+                        140,
+                        400,
+                    ),
+                    (
+                        "NIN",
+                        "Melee Build 2",
+                        "Melee",
+                        3050,
+                        1250,
+                        2650,
+                        2250,
+                        650,
+                        145,
+                        400,
+                    ),
+                    (
+                        "MNK",
+                        "Melee Build 3",
+                        "Melee",
+                        3200,
+                        1100,
+                        2800,
+                        2150,
+                        550,
+                        142,
+                        400,
+                    ),
                 ],
                 "gear_index": 1,
             },
@@ -284,8 +358,30 @@ def test_metas_function(analysis_id, valid_id, player_info):
         (
             {
                 "data": [
-                    ("BLM", "Caster Build 1", "Magical Ranged", 3400, 1400, 2900, 2400, 800, 160, 400),
-                    ("SMN", "Caster Build 2", "Magical Ranged", 3450, 1350, 2950, 2350, 750, 158, 400),
+                    (
+                        "BLM",
+                        "Caster Build 1",
+                        "Magical Ranged",
+                        3400,
+                        1400,
+                        2900,
+                        2400,
+                        800,
+                        160,
+                        400,
+                    ),
+                    (
+                        "SMN",
+                        "Caster Build 2",
+                        "Magical Ranged",
+                        3450,
+                        1350,
+                        2950,
+                        2350,
+                        750,
+                        158,
+                        400,
+                    ),
                 ],
                 "gear_index": -1,
             },
@@ -327,39 +423,165 @@ def test_fill_xiv_gear_build_selector(gear_data, expected_options, expected_valu
         (
             {
                 "data": [
-                    ["PLD", "Tank Build 1", "Tank", 3000, 1000, 2500, 2000, 400, 120, 1200],
-                    ["WAR", "Tank Build 2", "Tank", 3100, 950, 2600, 1900, 450, 125, 1250],
+                    [
+                        "PLD",
+                        "Tank Build 1",
+                        "Tank",
+                        3000,
+                        1000,
+                        2500,
+                        2000,
+                        400,
+                        120,
+                        1200,
+                    ],
+                    [
+                        "WAR",
+                        "Tank Build 2",
+                        "Tank",
+                        3100,
+                        950,
+                        2600,
+                        1900,
+                        450,
+                        125,
+                        1250,
+                    ],
                 ]
             },
             "0",
-            (html.H4("Build name: Tank Build 1"), 3000, 1000, 2500, 2000, 400, 120, 1200),
+            (
+                html.H4("Build name: Tank Build 1"),
+                3000,
+                1000,
+                2500,
+                2000,
+                400,
+                120,
+                1200,
+            ),
         ),
         (
             {
                 "data": [
-                    ["WHM", "Healer Build 1", "Healer", 3200, 1100, 2600, 2100, 500, 130, 400],
-                    ["SCH", "Healer Build 2", "Healer", 3150, 1150, 2550, 2150, 480, 128, 400],
+                    [
+                        "WHM",
+                        "Healer Build 1",
+                        "Healer",
+                        3200,
+                        1100,
+                        2600,
+                        2100,
+                        500,
+                        130,
+                        400,
+                    ],
+                    [
+                        "SCH",
+                        "Healer Build 2",
+                        "Healer",
+                        3150,
+                        1150,
+                        2550,
+                        2150,
+                        480,
+                        128,
+                        400,
+                    ],
                 ]
             },
             "1",
-            (html.H4("Build name: Healer Build 2"), 3150, 1150, 2550, 2150, 480, 128, 400),
+            (
+                html.H4("Build name: Healer Build 2"),
+                3150,
+                1150,
+                2550,
+                2150,
+                480,
+                128,
+                400,
+            ),
         ),
         (
             {
                 "data": [
-                    ["BRD", "Ranged Build 1", "Physical Ranged", 3300, 1300, 2800, 2300, 700, 150, 400],
-                    ["MCH", "Ranged Build 2", "Physical Ranged", 3250, 1350, 2750, 2350, 680, 148, 400],
-                    ["DNC", "Ranged Build 3", "Physical Ranged", 3280, 1320, 2820, 2320, 710, 152, 400],
+                    [
+                        "BRD",
+                        "Ranged Build 1",
+                        "Physical Ranged",
+                        3300,
+                        1300,
+                        2800,
+                        2300,
+                        700,
+                        150,
+                        400,
+                    ],
+                    [
+                        "MCH",
+                        "Ranged Build 2",
+                        "Physical Ranged",
+                        3250,
+                        1350,
+                        2750,
+                        2350,
+                        680,
+                        148,
+                        400,
+                    ],
+                    [
+                        "DNC",
+                        "Ranged Build 3",
+                        "Physical Ranged",
+                        3280,
+                        1320,
+                        2820,
+                        2320,
+                        710,
+                        152,
+                        400,
+                    ],
                 ]
             },
             "0",
-            (html.H4("Build name: Ranged Build 1"), 3300, 1300, 2800, 2300, 700, 150, 400),
+            (
+                html.H4("Build name: Ranged Build 1"),
+                3300,
+                1300,
+                2800,
+                2300,
+                700,
+                150,
+                400,
+            ),
         ),
         (
             {
                 "data": [
-                    ["BLM", "Caster Build 1", "Magical Ranged", 3400, 1400, 2900, 2400, 800, 160, 400],
-                    ["SMN", "Caster Build 2", "Magical Ranged", 3450, 1350, 2950, 2350, 750, 158, 400],
+                    [
+                        "BLM",
+                        "Caster Build 1",
+                        "Magical Ranged",
+                        3400,
+                        1400,
+                        2900,
+                        2400,
+                        800,
+                        160,
+                        400,
+                    ],
+                    [
+                        "SMN",
+                        "Caster Build 2",
+                        "Magical Ranged",
+                        3450,
+                        1350,
+                        2950,
+                        2350,
+                        750,
+                        158,
+                        400,
+                    ],
                 ]
             },
             None,  # Should raise PreventUpdate
@@ -368,8 +590,30 @@ def test_fill_xiv_gear_build_selector(gear_data, expected_options, expected_valu
         (
             {
                 "data": [
-                    ["DRG", "Melee Build 1", "Melee", 3100, 1200, 2700, 2200, 600, 140, 400],
-                    ["MNK", "Melee Build 2", "Melee", 3200, 1100, 2800, 2150, 550, 142, 400],
+                    [
+                        "DRG",
+                        "Melee Build 1",
+                        "Melee",
+                        3100,
+                        1200,
+                        2700,
+                        2200,
+                        600,
+                        140,
+                        400,
+                    ],
+                    [
+                        "MNK",
+                        "Melee Build 2",
+                        "Melee",
+                        3200,
+                        1100,
+                        2800,
+                        2150,
+                        550,
+                        142,
+                        400,
+                    ],
                 ]
             },
             "-1",  # Should raise PreventUpdate
@@ -394,7 +638,9 @@ def test_fill_job_build_via_xiv_gear_select(gear_sheet_data, index, expected):
 @pytest.mark.parametrize(
     "role, expected",
     [("Tank", False)]  # Show for Tank
-    + [(role, True) for role in list(role_stat_dict.keys()) if role != "Tank"]  # Hide for other roles
+    + [
+        (role, True) for role in list(role_stat_dict.keys()) if role != "Tank"
+    ]  # Hide for other roles
     + [("Unsupported", True)],  # Hide for Unsupported
 )
 def test_display_bottom_build_row(role, expected):
@@ -430,10 +676,17 @@ def test_fill_role_stat_labels(role, expected_outputs):
             fill_role_stat_labels(role)
     else:
         # For all other roles, check the output values
-        main_stat_label, main_stat_placeholder, speed_tooltip, speed_stat_placeholder = fill_role_stat_labels(role)
+        (
+            main_stat_label,
+            main_stat_placeholder,
+            speed_tooltip,
+            speed_stat_placeholder,
+        ) = fill_role_stat_labels(role)
 
         # The labels for "Healer" and "Magical Ranged" are special cases with HTML elements
-        if role in ["Healer", "Magical Ranged"] and isinstance(expected_outputs[0], list):
+        if role in ["Healer", "Magical Ranged"] and isinstance(
+            expected_outputs[0], list
+        ):
             # For roles with HTML elements, check the first HTML element's children
             if isinstance(main_stat_label, list):
                 assert (
@@ -441,14 +694,24 @@ def test_fill_role_stat_labels(role, expected_outputs):
                 ), f"Main stat label mismatch for {role}"
             else:
                 # Direct comparison for string to string
-                assert main_stat_label == expected_outputs[0], f"Main stat label mismatch for {role}"
+                assert (
+                    main_stat_label == expected_outputs[0]
+                ), f"Main stat label mismatch for {role}"
         else:
             # Direct comparison for roles with simple string labels
-            assert main_stat_label == expected_outputs[0], f"Main stat label mismatch for {role}"
+            assert (
+                main_stat_label == expected_outputs[0]
+            ), f"Main stat label mismatch for {role}"
 
-        assert main_stat_placeholder == expected_outputs[1], f"Main stat placeholder mismatch for {role}"
-        assert speed_tooltip == expected_outputs[2], f"Speed tooltip mismatch for {role}"
-        assert speed_stat_placeholder == expected_outputs[3], f"Speed stat placeholder mismatch for {role}"
+        assert (
+            main_stat_placeholder == expected_outputs[1]
+        ), f"Main stat placeholder mismatch for {role}"
+        assert (
+            speed_tooltip == expected_outputs[2]
+        ), f"Speed tooltip mismatch for {role}"
+        assert (
+            speed_stat_placeholder == expected_outputs[3]
+        ), f"Speed stat placeholder mismatch for {role}"
 
 
 @pytest.mark.parametrize(
@@ -625,23 +888,45 @@ def test_display_compute_button(
         (
             [None, "12345", None, None, None],  # Tank selected
             {"report_id": "abc123", "fight_id": 1},
-            {"read_player_analysis_info": (None, None, None, None, None, None, None, None)},
+            {
+                "read_player_analysis_info": (
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            },
             "Please resubmit Log URL",
         ),
     ],
 )
-def test_analyze_and_register_rotation_early_returns(player_ids, fflogs_data, mock_setup, expected_error_text):
+def test_analyze_and_register_rotation_early_returns(
+    player_ids, fflogs_data, mock_setup, expected_error_text
+):
     """Test analyze_and_register_rotation when different early return conditions are met."""
     # Extract player IDs
-    healer_value, tank_value, melee_value, phys_ranged_value, magic_ranged_value = player_ids
+    healer_value, tank_value, melee_value, phys_ranged_value, magic_ranged_value = (
+        player_ids
+    )
 
     # Set up any required mocks
     with patch.multiple(
         "crit_app.pages.analysis",
-        parse_fflogs_url=MagicMock(return_value=mock_setup.get("parse_fflogs_url", (None, None, ""))),
-        _query_last_fight_id=MagicMock(return_value=mock_setup.get("_query_last_fight_id", (0, ""))),
+        parse_fflogs_url=MagicMock(
+            return_value=mock_setup.get("parse_fflogs_url", (None, None, ""))
+        ),
+        _query_last_fight_id=MagicMock(
+            return_value=mock_setup.get("_query_last_fight_id", (0, ""))
+        ),
         read_player_analysis_info=MagicMock(
-            return_value=mock_setup.get("read_player_analysis_info", (None, None, None, None, None, None, None, None))
+            return_value=mock_setup.get(
+                "read_player_analysis_info",
+                (None, None, None, None, None, None, None, None),
+            )
         ),
     ):
         # Mock inputs
@@ -684,5 +969,7 @@ def test_analyze_and_register_rotation_early_returns(player_ids, fflogs_data, mo
         assert result[0] == dash.no_update  # url should be no_update
         assert result[1] == ["Analyze rotation"]  # button text returns to normal
         assert result[2] is False  # button should not be disabled
-        assert expected_error_text in str(result[3][0])  # error message contains the expected text
+        assert expected_error_text in str(
+            result[3][0]
+        )  # error message contains the expected text
         assert result[4] is False  # results div should not be hidden

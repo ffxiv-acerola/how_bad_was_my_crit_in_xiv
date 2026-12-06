@@ -3,7 +3,9 @@ from unittest.mock import patch
 import pytest
 
 
-def compare_job_info_and_role_elements(radio_items: list[dict], job_information: list[dict], role: str):
+def compare_job_info_and_role_elements(
+    radio_items: list[dict], job_information: list[dict], role: str
+):
     """Assert that the length of a role radio items list matches the number of jobs in that role from job_information.
 
     Args:
@@ -22,21 +24,36 @@ def compare_job_info_and_role_elements(radio_items: list[dict], job_information:
     "mock_encounter_information, fflogs_url, role, expected_phase_options_length, expected_report_id",
     [
         (
-            {"type": "multi_phase", "fight_id": 18, "encounter_name": "Sugar Riot", "encounter_id": 98},
+            {
+                "type": "multi_phase",
+                "fight_id": 18,
+                "encounter_name": "Sugar Riot",
+                "encounter_id": 98,
+            },
             "https://www.fflogs.com/reports/3BgZa1FqCM6VLfvD?fight=18&type=damage-done",
             "Healer",
             3,
             "3BgZa1FqCM6VLfvD",
         ),
         (
-            {"type": "multi_phase", "fight_id": 18, "encounter_name": "Sugar Riot", "encounter_id": 98},
+            {
+                "type": "multi_phase",
+                "fight_id": 18,
+                "encounter_name": "Sugar Riot",
+                "encounter_id": 98,
+            },
             "https://www.fflogs.com/reports/3BgZa1FqCM6VLfvD?fight=last&type=damage-done",
             "Healer",
             3,
             "3BgZa1FqCM6VLfvD",
         ),
         (
-            {"type": "multi_phase", "fight_id": 42, "encounter_name": "Howling Blade", "encounter_id": 100},
+            {
+                "type": "multi_phase",
+                "fight_id": 42,
+                "encounter_name": "Howling Blade",
+                "encounter_id": 100,
+            },
             "https://www.fflogs.com/reports/BVvWN7kwGAnFYyTD?fight=42&type=damage-done",
             "Healer",
             3,
@@ -46,7 +63,12 @@ def compare_job_info_and_role_elements(radio_items: list[dict], job_information:
     indirect=["mock_encounter_information"],
 )
 def test_process_fflogs_url_correct_input(
-    mock_encounter_information, fflogs_url, role, expected_phase_options_length, expected_report_id, monkeypatch
+    mock_encounter_information,
+    fflogs_url,
+    role,
+    expected_phase_options_length,
+    expected_report_id,
+    monkeypatch,
 ):
     """Test processing of fflogs URL with correct input."""
     # Import inside the test to allow for mocking
@@ -58,10 +80,15 @@ def test_process_fflogs_url_correct_input(
     n_clicks = 1
 
     # Mock the encounter_information function to return our fixture data
-    monkeypatch.setattr("crit_app.pages.analysis.encounter_information", lambda *args: mock_encounter_information)
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.encounter_information",
+        lambda *args: mock_encounter_information,
+    )
 
     # Mock update_encounter_table to do nothing
-    monkeypatch.setattr("crit_app.pages.analysis.update_encounter_table", lambda *args: None)
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.update_encounter_table", lambda *args: None
+    )
 
     # Extract the expected values from the mocked data
     expected_fight_id = mock_encounter_information[1]
@@ -94,14 +121,21 @@ def test_process_fflogs_url_correct_input(
 
     # Assertions
     assert feedback == [], "There should be no feedback for valid input"
-    assert expected_encounter_name in encounter_name_time, f"Encounter name should contain '{expected_encounter_name}'"
+    assert (
+        expected_encounter_name in encounter_name_time
+    ), f"Encounter name should contain '{expected_encounter_name}'"
     assert valid_url is True, "URL should be marked as valid"
     assert invalid_url is False, "URL should not be marked as invalid"
     assert encounter_info_hidden is False, "Encounter info should not be hidden"
-    assert select_job_text == "Please select a job:", "Job selection prompt should be displayed"
+    assert (
+        select_job_text == "Please select a job:"
+    ), "Job selection prompt should be displayed"
 
     # Check that the fflogs data was properly extracted
-    assert fflogs_encounter_data == {"fight_id": expected_fight_id, "report_id": expected_report_id}
+    assert fflogs_encounter_data == {
+        "fight_id": expected_fight_id,
+        "report_id": expected_report_id,
+    }
 
     # Check length of phase options based on the fixture phase data
     assert (
@@ -110,7 +144,9 @@ def test_process_fflogs_url_correct_input(
 
     # Check visibility of phase selector based on phase count
     expected_phase_hidden = False
-    assert phase_select_hidden == expected_phase_hidden, "Phase selector visibility is incorrect"
+    assert (
+        phase_select_hidden == expected_phase_hidden
+    ), "Phase selector visibility is incorrect"
 
     # Extract job_information from the fixture
     job_information = mock_encounter_information[4]
@@ -119,8 +155,12 @@ def test_process_fflogs_url_correct_input(
     compare_job_info_and_role_elements(tank_radio_items, job_information, "Tank")
     compare_job_info_and_role_elements(healer_radio_items, job_information, "Healer")
     compare_job_info_and_role_elements(melee_radio_items, job_information, "Melee")
-    compare_job_info_and_role_elements(physical_ranged_radio_items, job_information, "Physical Ranged")
-    compare_job_info_and_role_elements(magical_ranged_radio_items, job_information, "Magical Ranged")
+    compare_job_info_and_role_elements(
+        physical_ranged_radio_items, job_information, "Physical Ranged"
+    )
+    compare_job_info_and_role_elements(
+        magical_ranged_radio_items, job_information, "Magical Ranged"
+    )
 
     # Check that radio values are None initially
     assert tank_radio_value is None
@@ -172,7 +212,10 @@ def test_process_fflogs_url_parse_errors(error_code, url, monkeypatch):
     error_message = FFLOGS_ERROR_MAPPING[error_code]
 
     # Mock parse_fflogs_url to return an error
-    monkeypatch.setattr("crit_app.pages.analysis.parse_fflogs_url", lambda *args: (None, None, error_message))
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.parse_fflogs_url",
+        lambda *args: (None, None, error_message),
+    )
 
     # Call the function
     result = process_fflogs_url(n_clicks, url, role, fflogs_data)
@@ -207,11 +250,27 @@ def test_process_fflogs_url_encounter_info_errors(error_message, monkeypatch):
     fflogs_data = None
 
     # Mock parse_fflogs_url to return valid data
-    monkeypatch.setattr("crit_app.pages.analysis.parse_fflogs_url", lambda *args: ("abc123", 42, ""))
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.parse_fflogs_url", lambda *args: ("abc123", 42, "")
+    )
 
     # Mock encounter_information to return an error
-    mock_error_return = (error_message, None, None, None, None, None, None, None, None, None, None)
-    monkeypatch.setattr("crit_app.pages.analysis.encounter_information", lambda *args: mock_error_return)
+    mock_error_return = (
+        error_message,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.encounter_information", lambda *args: mock_error_return
+    )
 
     # Call the function
     result = process_fflogs_url(n_clicks, url, role, fflogs_data)
@@ -228,11 +287,17 @@ def test_process_fflogs_url_encounter_info_errors(error_message, monkeypatch):
 @pytest.mark.parametrize(
     "mock_encounter_information",
     [
-        {"type": "single_phase", "encounter_id": -1, "encounter_name": "Unsupported Encounter"},
+        {
+            "type": "single_phase",
+            "encounter_id": -1,
+            "encounter_name": "Unsupported Encounter",
+        },
     ],
     indirect=True,
 )
-def test_process_fflogs_url_unsupported_encounter(mock_encounter_information, monkeypatch):
+def test_process_fflogs_url_unsupported_encounter(
+    mock_encounter_information, monkeypatch
+):
     """Test handling of unsupported encounter IDs."""
     # Import inside the test
     with patch("dash.register_page"):
@@ -245,10 +310,15 @@ def test_process_fflogs_url_unsupported_encounter(mock_encounter_information, mo
     fflogs_data = None
 
     # Mock parse_fflogs_url to return valid data
-    monkeypatch.setattr("crit_app.pages.analysis.parse_fflogs_url", lambda *args: ("abc123", 42, ""))
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.parse_fflogs_url", lambda *args: ("abc123", 42, "")
+    )
 
     # Mock encounter_information to return our fixture data
-    monkeypatch.setattr("crit_app.pages.analysis.encounter_information", lambda *args: mock_encounter_information)
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.encounter_information",
+        lambda *args: mock_encounter_information,
+    )
 
     # Call the function
     result = process_fflogs_url(n_clicks, url, role, fflogs_data)
@@ -258,7 +328,9 @@ def test_process_fflogs_url_unsupported_encounter(mock_encounter_information, mo
     assert mock_encounter_information[7] in str(
         result[0]
     ), f"Should mention encounter name {mock_encounter_information[7]}"
-    assert "supported encounters" in str(result[0]), "Should mention supported encounters"
+    assert "supported encounters" in str(
+        result[0]
+    ), "Should mention supported encounters"
 
     # URL should be marked as invalid
     assert result[15] is False, "URL should be marked as invalid"
