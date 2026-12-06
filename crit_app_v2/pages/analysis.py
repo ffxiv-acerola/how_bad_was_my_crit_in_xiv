@@ -9,13 +9,12 @@ from uuid import uuid4
 
 import dash
 import dash_mantine_components as dmc
-from dash import MATCH, Input, Output, State, callback, ctx, dcc, no_update
+from dash import MATCH, Input, Output, State, callback, ctx, no_update
 from dash.exceptions import PreventUpdate
 from pydantic import AnyHttpUrl, ValidationError
 
 from crit_app_v2.analysis.dps_distribution import (
     PlayerDpsDistribution,
-    get_dps_percentile,
 )
 from crit_app_v2.analysis.models import PlayerAnalysisStats, PreparedPlayerAnalysis
 from crit_app_v2.analysis.player_analysis import (
@@ -25,11 +24,9 @@ from crit_app_v2.analysis.player_analysis import (
 )
 from crit_app_v2.analysis.rotation_analysis import rotation_analysis
 from crit_app_v2.analysis.rotation_table import (
-    RotationTableResult,
     build_rotation_table,
 )
 from crit_app_v2.analysis.saved_player_analysis import (
-    SavedPlayerAnalysis,
     load_saved_player_analysis,
 )
 from crit_app_v2.analysis_history import (
@@ -67,8 +64,6 @@ from crit_app_v2.db.player_analysis import (
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterUrl
-from crit_app_v2.figures.player_actions import make_action_box_and_whisker_figure
-from crit_app_v2.figures.player_rotation import make_rotation_pdf_figure
 from crit_app_v2.game_data import (
     JOB_SPECS,
     ROLE_SPECS,
@@ -93,67 +88,15 @@ from crit_app_v2.ui.fflogs_encounter import (
 from crit_app_v2.ui.fflogs_errors import fflogs_error_message
 from crit_app_v2.ui.job_stats import player_analysis_job_build
 from crit_app_v2.ui.player_results import (
-    make_rotation_percentile_table,
+    _action_results,
+    _observed_rotation_result,
+    _rotation_results,
     player_result_summary,
 )
 
 dash.register_page(__name__, path="/analysis", path_template="/analysis/<analysis_id>")
 
 logger = logging.getLogger(__name__)
-
-
-def _observed_rotation_result(
-    rotation: RotationTableResult, distribution: PlayerDpsDistribution
-) -> tuple[float, float]:
-    """Return filtered observed DPS and its percentile as a fraction."""
-    dps = float(rotation.action_dps["amount"].sum())
-    percentile = get_dps_percentile(
-        dps, distribution.rotation_dps_distribution, distribution.rotation_dps_support
-    )
-    return dps, percentile / 100
-
-
-def _rotation_results(saved: SavedPlayerAnalysis):
-    """Render the saved rotation plot and percentile table or a safe error."""
-    try:
-        distribution = saved.distribution
-        dps, percentile = _observed_rotation_result(saved.rotation, distribution)
-        return dmc.Stack(
-            [
-                dcc.Graph(
-                    id="rotation-dps-graph",
-                    figure=make_rotation_pdf_figure(distribution, dps),
-                    config={"displaylogo": False},
-                ),
-                make_rotation_percentile_table(distribution, dps, percentile),
-            ]
-        )
-    except (AttributeError, KeyError, TypeError, ValueError):
-        logger.exception("Unable to render saved rotation results")
-        return dmc.Alert(
-            "Unable to display rotation results for this analysis.",
-            id="rotation-results-error",
-            color="red",
-        )
-
-
-def _action_results(saved: SavedPlayerAnalysis):
-    """Render the saved action plot or a safe error."""
-    try:
-        return dcc.Graph(
-            id="action-dps-graph",
-            figure=make_action_box_and_whisker_figure(
-                saved.rotation, saved.distribution
-            ),
-            config={"displaylogo": False},
-        )
-    except (AttributeError, KeyError, TypeError, ValueError):
-        logger.exception("Unable to render saved action results")
-        return dmc.Alert(
-            "Unable to display action results for this analysis.",
-            id="action-results-error",
-            color="red",
-        )
 
 
 def layout(analysis_id: str | None = None, **_kwargs: object):

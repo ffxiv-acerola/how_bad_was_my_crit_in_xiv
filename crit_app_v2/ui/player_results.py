@@ -1,10 +1,25 @@
 """Mantine presentation adapters for player-analysis results."""
 
-import dash_mantine_components as dmc
+import logging
 
-from crit_app_v2.analysis.dps_distribution import PlayerDpsDistribution, percentile_cdf
-from crit_app_v2.figures.player_rotation import percentile_to_dps
+import dash_mantine_components as dmc
+from dash import dcc
+
+from crit_app_v2.analysis.dps_distribution import (
+    PlayerDpsDistribution,
+    get_dps_percentile,
+    percentile_cdf,
+)
+from crit_app_v2.analysis.rotation_table import RotationTableResult
+from crit_app_v2.analysis.saved_player_analysis import SavedPlayerAnalysis
+from crit_app_v2.figures.player_actions import make_action_box_and_whisker_figure
+from crit_app_v2.figures.player_rotation import (
+    make_rotation_pdf_figure,
+    percentile_to_dps,
+)
 from crit_app_v2.figures.style import ACTUAL_COLOR
+
+logger = logging.getLogger(__name__)
 
 
 def rotation_percentile_text(percentile: float) -> str:
@@ -28,6 +43,73 @@ def rotation_percentile_text(percentile: float) -> str:
         if percentile <= upper_bound:
             return message
     return "Personally blessed by Yoshi-P himself."
+
+
+def _observed_rotation_result(
+    rotation: RotationTableResult, distribution: PlayerDpsDistribution
+) -> tuple[float, float]:
+    """Return filtered observed DPS and its percentile as a fraction."""
+    dps = float(rotation.action_dps["amount"].sum())
+    percentile = get_dps_percentile(
+        dps, distribution.rotation_dps_distribution, distribution.rotation_dps_support
+    )
+    return dps, percentile / 100
+
+
+def _rotation_results(saved: SavedPlayerAnalysis):
+    """Render the saved rotation plot and percentile table or a safe error."""
+    try:
+        distribution = saved.distribution
+        dps, percentile = _observed_rotation_result(saved.rotation, distribution)
+        return dmc.Stack(
+            [
+                dcc.Graph(
+                    id="rotation-dps-graph",
+                    figure=make_rotation_pdf_figure(distribution, dps),
+                    config={"displaylogo": False},
+                ),
+                dmc.Text(
+                    "Note: the DPS displayed here might not exactly match the FFLogs damage done table because of differences in how FFLogs reports the elapsed times and downtime. This does not affect the crit RNG analysis. "
+                ),
+                make_rotation_percentile_table(distribution, dps, percentile),
+            ]
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        logger.exception("Unable to render saved rotation results")
+        return dmc.Alert(
+            "Unable to display rotation results for this analysis.",
+            id="rotation-results-error",
+            color="red",
+        )
+
+
+def _action_results(saved: SavedPlayerAnalysis):
+    """Render the saved action plot or a safe error."""
+    try:
+        return dmc.Stack(
+            [
+                dcc.Graph(
+                    id="action-dps-graph",
+                    figure=make_action_box_and_whisker_figure(
+                        saved.rotation, saved.distribution
+                    ),
+                    config={"displaylogo": False},
+                ),
+                dmc.Text(
+                    "Note: reported DoT DPS values from FFLogs might be underestimated "
+                    "compared to the computed DPS distributions. This is a known issue with "
+                    "currently no fix because of how DoT damage information is conveyed via ACT."
+                ),
+            ]
+        )
+
+    except (AttributeError, KeyError, TypeError, ValueError):
+        logger.exception("Unable to render saved action results")
+        return dmc.Alert(
+            "Unable to display action results for this analysis.",
+            id="action-results-error",
+            color="red",
+        )
 
 
 def player_result_summary(
@@ -60,6 +142,14 @@ def player_result_summary(
                 ),
             ],
             gap="xs",
+        )
+        breakdown_text = dmc.Stack(
+            [
+                dmc.Title("Crit RNG analysis breakdown", order=2),
+                dmc.Text(
+                    "The tabs below shows how your DPS compares against the theoretical DPS distribution for your rotation and for each action."
+                ),
+            ]
         )
     return dmc.Stack(
         [
@@ -133,6 +223,7 @@ def player_result_summary(
                 href=xivanalysis_url,
                 target="_blank",
             ),
+            breakdown_text,
         ]
     )
 
