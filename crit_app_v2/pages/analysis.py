@@ -414,6 +414,8 @@ def load_job_build_from_url(n_clicks: int | None, raw_url: str | None):
     Output("tenacity-stat-input", "value"),
     Input("loaded-job-build", "data"),
     Input("xiv-gear-select", "value"),
+    # An initial no-update here would block the downstream form validator.
+    prevent_initial_call=True,
 )
 def apply_loaded_job_build(
     build_data: dict[str, Any] | None, selected_index: str | None
