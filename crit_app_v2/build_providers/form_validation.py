@@ -6,6 +6,7 @@ from typing import Literal, Mapping
 from crit_app_v2.game_data import STAT_INPUTS, Role, Stats
 
 FormStatValue = int | Literal[""] | None
+REQUIRED_VALUE_ERROR = "Please enter a value."
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ def _stat_validator(
         return StatValidation(is_valid=True, error=None)
 
     if stat_value == "":
-        return StatValidation(is_valid=False, error="Please enter a value.")
+        return StatValidation(is_valid=False, error=REQUIRED_VALUE_ERROR)
 
     if stat_value is not None:
         stat_range = STAT_INPUTS[stat_to_validate]
@@ -88,9 +89,10 @@ def validate_job_stats_form(
 ) -> JobStatsFormValidation:
     """Validate the current job-stat form values.
 
-    Blank required fields (``None``) make the form invalid but do not display
-    an error. Cleared fields (``""``) display a required-value error. Tenacity
-    is ignored for non-Tank roles.
+    Blank required fields (``None``) make the form invalid without displaying
+    an error, except for Tank Tenacity when every other stat is valid. Cleared
+    fields (``""``) display a required-value error. Tenacity is ignored for
+    non-Tank roles.
 
     Parameters
     ----------
@@ -109,6 +111,17 @@ def validate_job_stats_form(
     }
 
     errors = {stat: result.error for stat, result in stat_results.items()}
+    if (
+        role_value is Role.TANK
+        and stats[Stats.TENACITY] is None
+        and all(
+            result.is_valid
+            for stat, result in stat_results.items()
+            if stat is not Stats.TENACITY
+        )
+    ):
+        errors[Stats.TENACITY] = REQUIRED_VALUE_ERROR
+
     return JobStatsFormValidation(
         is_valid=all(result.is_valid for result in stat_results.values()),
         errors=errors,

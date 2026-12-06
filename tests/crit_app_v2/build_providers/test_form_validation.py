@@ -39,6 +39,33 @@ def test_complete_tank_form_is_valid_with_tenacity(valid_form_stats):
     assert result.errors[Stats.TENACITY] is None
 
 
+def test_switching_complete_non_tank_form_to_tank_shows_missing_tenacity(valid_form_stats):
+    """Require Tenacity when an otherwise complete form becomes a Tank form."""
+    valid_form_stats[Stats.TENACITY] = None
+
+    non_tank = validate_job_stats_form(Role.HEALER, valid_form_stats)
+    tank = validate_job_stats_form(Role.TANK, valid_form_stats)
+    switched_back = validate_job_stats_form(Role.HEALER, valid_form_stats)
+
+    assert non_tank.is_valid
+    assert not tank.is_valid
+    assert tank.errors[Stats.TENACITY] == "Please enter a value."
+    assert switched_back.is_valid
+    assert switched_back.errors[Stats.TENACITY] is None
+
+
+@pytest.mark.parametrize("main_stat", [None, 0], ids=["untouched", "out-of-range"])
+def test_missing_tenacity_stays_quiet_when_other_stats_invalid(main_stat, valid_form_stats):
+    """Do not show untouched Tenacity feedback while another stat is invalid."""
+    valid_form_stats[Stats.MAIN_STAT] = main_stat
+    valid_form_stats[Stats.TENACITY] = None
+
+    result = validate_job_stats_form(Role.TANK, valid_form_stats)
+
+    assert not result.is_valid
+    assert result.errors[Stats.TENACITY] is None
+
+
 def test_fresh_blank_form_is_invalid_without_showing_errors():
     """Keep a fresh incomplete form quiet until a field is edited."""
     stats = dict.fromkeys(Stats)
