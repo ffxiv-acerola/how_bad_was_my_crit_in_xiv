@@ -71,8 +71,7 @@ def _library(data: object) -> GearsetLibrary:
     GearsetLibrary
         The valid gearsets in the stored library, or an empty one.
     """
-    result = load_library_from_storage(data)
-    return result.library if result else GearsetLibrary()
+    return load_library_from_storage(data).library
 
 
 def _parse_role(value: object) -> Role | None:
@@ -123,11 +122,6 @@ def _clicked_gearset_id(component_type: str) -> str | None:
     return triggered_id.get("gearset_id")
 
 
-def _persist(library: GearsetLibrary) -> dict[str, object]:
-    """Serialize a library for the ``gearset-library`` store."""
-    return library_to_storage(library)
-
-
 @callback(
     Output("gearset-library", "data"),
     Output("selected-gearset-id", "data"),
@@ -156,16 +150,17 @@ def initialize_gearsets(
     message = no_update
     if stored_library is None:
         library = migrate_legacy_gearsets(legacy_gearsets, legacy_default_index).library
-        library_output = _persist(library)
+        # Never persist an empty library: the local store may simply not be
+        # hydrated yet, and writing would overwrite the user's saved gearsets.
+        if library.gearsets:
+            library_output = library_to_storage(library)
     else:
         result = load_library_from_storage(stored_library)
-        if result is None:
-            library = GearsetLibrary()
+        library = result.library
+        if result.unreadable:
             message = _UNREADABLE_MESSAGE
-        else:
-            library = result.library
-            if result.skipped:
-                message = _SKIPPED_MESSAGE.format(count=result.skipped)
+        elif result.skipped:
+            message = _SKIPPED_MESSAGE.format(count=result.skipped)
 
     default = library.default_gearset if apply_default else None
     if default is None:
@@ -183,9 +178,16 @@ def initialize_gearsets(
     Output("loaded-gearset-badge", "children"),
     Input("gearset-library", "data"),
     Input("selected-gearset-id", "data"),
+    Input("saved-gearsets-accordion", "value"),
 )
-def render_gearsets(stored_library: object, selected_id: str | None):
-    """Render the gearset table and the badge naming the loaded gearset."""
+def render_gearsets(
+    stored_library: object, selected_id: str | None, _accordion_value: object = None
+):
+    """Render the gearset table and the badge naming the loaded gearset.
+
+    The accordion value is an input so the table is rendered again when the
+    panel opens; a render that lands during page load can be lost otherwise.
+    """
     library = _library(stored_library)
     return (
         gearset_table_rows(library, selected_id),
@@ -249,7 +251,7 @@ def save_new_gearset(n_clicks: int | None, name: str | None, role: str, *values)
         return no_update, no_update, no_update, _INVALID_STATS_MESSAGE
     except GearsetLimitError:
         return no_update, no_update, no_update, _LIMIT_MESSAGE
-    return _persist(library), gearset.id, "", None
+    return library_to_storage(library), gearset.id, "", None
 
 
 @callback(
@@ -304,7 +306,7 @@ def update_gearset_flow(
 
     def save(updated: SavedGearset):
         return (
-            _persist(library.replace(updated)),
+            library_to_storage(library.replace(updated)),
             updated.id,
             None,
             False,
@@ -423,7 +425,7 @@ def toggle_default_gearset(_n_clicks: list[int | None], stored_library: object):
     library = _library(stored_library)
     try:
         new_default = None if library.default_id == gearset_id else gearset_id
-        return _persist(library.with_default(new_default))
+        return library_to_storage(library.with_default(new_default))
     except GearsetLibraryError:
         raise PreventUpdate
 
@@ -472,7 +474,7 @@ def delete_gearset_flow(
             False,
             None,
             no_update,
-            _persist(library.remove(pending_id)),
+            library_to_storage(library.remove(pending_id)),
             new_selected,
         )
     raise PreventUpdate

@@ -10,7 +10,6 @@ from .models import (
 )
 from .storage import (
     LibraryLoadResult,
-    library_from_storage,
     library_to_storage,
     load_library_from_storage,
 )
@@ -25,7 +24,6 @@ __all__ = [
     "LegacyMigrationResult",
     "LibraryLoadResult",
     "SavedGearset",
-    "library_from_storage",
     "library_to_storage",
     "load_library_from_storage",
     "migrate_legacy_gearsets",

@@ -16,8 +16,8 @@ from crit_app_v2.gearsets import (
     MAX_SAVED_GEARSETS,
     GearsetLibrary,
     SavedGearset,
-    library_from_storage,
     library_to_storage,
+    load_library_from_storage,
 )
 
 with patch("dash.register_page"):
@@ -93,7 +93,7 @@ def test_initialize_migrates_legacy_data_when_library_is_missing():
 
     library_data, selected, build, _ = callbacks.initialize_gearsets(True, None, legacy, 0)
 
-    library = library_from_storage(library_data)
+    library = load_library_from_storage(library_data).library
     assert [g.name for g in library.gearsets] == ["Old"]
     assert library.default_gearset.name == "Old"
     assert selected == library.default_id
@@ -113,11 +113,11 @@ def test_initialize_does_not_rewrite_existing_library():
     assert (selected, build, message) == (no_update,) * 3
 
 
-def test_initialize_writes_empty_library_for_new_users():
-    """Create an empty library so later callbacks always find valid data."""
+def test_initialize_does_not_write_empty_library_for_new_users():
+    """Never persist an empty library; an unhydrated store must not be overwritten."""
     library_data, selected, build, _ = callbacks.initialize_gearsets(True, None, None, None)
 
-    assert library_from_storage(library_data).gearsets == ()
+    assert library_data is no_update
     assert (selected, build) == (no_update, no_update)
 
 
@@ -188,7 +188,7 @@ def test_initialize_still_migrates_for_a_saved_analysis():
 
     library_data, selected, build, _ = callbacks.initialize_gearsets(False, None, legacy, 0)
 
-    assert len(library_from_storage(library_data).gearsets) == 1
+    assert len(load_library_from_storage(library_data).library.gearsets) == 1
     assert (selected, build) == (no_update, no_update)
 
 
@@ -254,7 +254,7 @@ def test_save_new_gearset_selects_it_and_clears_the_name():
         1, "  New  ", "Healer", *form(offset=5), stored(existing)
     )
 
-    library = library_from_storage(library_data)
+    library = load_library_from_storage(library_data).library
     assert [g.name for g in library.gearsets] == ["Existing", "New"]
     assert selected == library.gearsets[1].id
     assert (name_value, message) == ("", None)
@@ -268,7 +268,7 @@ def test_save_new_gearset_drops_hidden_tenacity():
 
     library_data, *_ = callbacks.save_new_gearset(1, "Healer", "Healer", *values, None)
 
-    assert library_from_storage(library_data).gearsets[0].stats.tenacity is None
+    assert load_library_from_storage(library_data).library.gearsets[0].stats.tenacity is None
 
 
 def test_save_new_gearset_reports_invalid_stats_without_changing_anything():
@@ -313,7 +313,7 @@ def test_update_loaded_gearset_applies_immediately_keeping_name_and_position():
     )
 
     library_data, selected, message, opened, pending, _ = result
-    library = library_from_storage(library_data)
+    library = load_library_from_storage(library_data).library
     assert [g.id for g in library.gearsets] == [first.id, second.id]
     assert library.gearsets[0].name == "First"
     assert library.gearsets[0].stats.main_stat == STAT_INPUTS[Stats.MAIN_STAT].lower + 7
@@ -357,7 +357,7 @@ def test_update_confirm_overwrites_pending_gearset_and_selects_it():
     )
 
     library_data, selected, message, opened, pending, _ = result
-    library = library_from_storage(library_data)
+    library = load_library_from_storage(library_data).library
     assert library.gearsets[0].stats.main_stat == STAT_INPUTS[Stats.MAIN_STAT].lower + 3
     assert (selected, message, opened, pending) == (target.id, None, False, None)
 
@@ -511,10 +511,10 @@ def test_toggle_default_sets_then_clears_the_default():
 
     with triggered(pattern_prop(DEFAULT_TYPE, second.id)):
         with_default = callbacks.toggle_default_gearset([None, 1], stored(first, second))
-        assert library_from_storage(with_default).default_id == second.id
+        assert load_library_from_storage(with_default).library.default_id == second.id
 
         cleared = callbacks.toggle_default_gearset([None, 1], with_default)
-        assert library_from_storage(cleared).default_id is None
+        assert load_library_from_storage(cleared).library.default_id is None
 
 
 def test_toggle_default_moves_the_default_between_gearsets():
@@ -524,7 +524,7 @@ def test_toggle_default_moves_the_default_between_gearsets():
     with triggered(pattern_prop(DEFAULT_TYPE, first.id)):
         result = callbacks.toggle_default_gearset([1, None], stored(first, second, default=second))
 
-    assert library_from_storage(result).default_id == first.id
+    assert load_library_from_storage(result).library.default_id == first.id
 
 
 def test_toggle_default_for_missing_gearset_does_nothing():
@@ -565,7 +565,7 @@ def test_delete_confirm_removes_the_pending_gearset_and_clears_selection():
             [None, None], 1, None, first.id, first.id, stored(first, second, default=first)
         )
 
-    library = library_from_storage(library_data)
+    library = load_library_from_storage(library_data).library
     assert [g.id for g in library.gearsets] == [second.id]
     assert library.default_id is None
     assert (opened, pending, selected) == (False, None, None)
