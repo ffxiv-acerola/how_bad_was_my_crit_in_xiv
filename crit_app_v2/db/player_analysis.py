@@ -2,12 +2,17 @@
 
 import datetime
 import json
+import logging
+import sqlite3
+from contextlib import nullcontext
 from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, ConfigDict
 
 from crit_app_v2.db.connection import get_connection
 from crit_app_v2.game_data import JOB_SPECS, Role
+
+logger = logging.getLogger(__name__)
 
 
 class PlayerAnalysisRecord(BaseModel):
@@ -116,14 +121,20 @@ def player_analysis_meta_info(analysis_id: str) -> tuple[str, str, str, float] |
 def update_player_analysis_creation_table(record: PlayerAnalysisCreationRecord) -> None:
     """Insert or replace a validated creation timestamp."""
     with get_connection() as con:
-        cur = con.cursor()
-        cur.execute(
-            """
+        _write_creation(con, record)
+
+
+def _write_creation(
+    con: sqlite3.Connection, record: PlayerAnalysisCreationRecord
+) -> None:
+    """Write a creation timestamp on an existing connection."""
+    _ = con.execute(
+        """
         insert or replace into creation_player_analysis (analysis_id, creation_ts)
         values (?, ?)
         """,
-            record.to_row(),
-        )
+        record.to_row(),
+    )
 
 
 def search_prior_player_analyses(
@@ -140,6 +151,8 @@ def search_prior_player_analyses(
     direct_hit: int,
     weapon_damage: int,
     delay: float,
+    *,
+    _connection: sqlite3.Connection | None = None,
 ) -> tuple[str | None, bool]:
     """Search for matching prior player analyses in database.
 
@@ -157,6 +170,7 @@ def search_prior_player_analyses(
         direct_hit (int): Direct hit stat
         weapon_damage (int): Weapon damage
         delay (float): Weapon delay
+        _connection (sqlite3.Connection | None): Existing transaction, if any.
 
     Returns:
         tuple[str | None, bool]
@@ -191,6 +205,8 @@ def search_prior_player_analyses(
         AND direct_hit = ?
         AND weapon_damage = ?
         AND delay = ?
+    ORDER BY analysis_id
+    LIMIT 2
     """
 
     params = (
@@ -210,23 +226,79 @@ def search_prior_player_analyses(
         delay,
     )
 
-    with get_connection() as con:
+    with (
+        nullcontext(_connection) if _connection is not None else get_connection() as con
+    ):
         cur = con.cursor()
-        cur.execute(sql_query, params)
-        prior_analyses = cur.fetchall()
+        _ = cur.execute(sql_query, params)
+        prior_analyses = cast(list[tuple[str, int, int]], cur.fetchall())
 
-    if len(prior_analyses) == 0:
-        existing_analysis_id = None
-        redo_flags = False
-
-    elif len(prior_analyses) == 1:
-        existing_analysis_id = prior_analyses[0][0]
-        redo_flags = (prior_analyses[0][1] == 1) or (prior_analyses[0][2] == 1)
-
-    else:
-        raise RuntimeError("Internal error, duplicate analyses detected.")
+    if not prior_analyses:
+        return None, False
+    if len(prior_analyses) > 1:
+        logger.warning(
+            "Duplicate player analyses found; reusing %s", prior_analyses[0][0]
+        )
+    existing_analysis_id = prior_analyses[0][0]
+    redo_flags = (prior_analyses[0][1] == 1) or (prior_analyses[0][2] == 1)
 
     return existing_analysis_id, redo_flags
+
+
+def save_player_analysis_if_new(
+    record: PlayerAnalysisRecord, creation: PlayerAnalysisCreationRecord
+) -> str:
+    """Atomically reuse a matching analysis or publish a completed new one.
+
+    The caller must save the new analysis blobs before calling this function.
+    Returns the existing or newly inserted analysis ID. Concurrent saves may
+    leave unreferenced blobs for the caller's unused ID.
+
+    Parameters
+    ----------
+    record
+        Completed player-analysis record.
+    creation
+        Creation timestamp for the same analysis ID.
+
+    Returns
+    -------
+    str
+        ID of the matching prior analysis or the newly saved analysis.
+
+    Raises
+    ------
+    ValueError
+        If the report and creation records refer to different analyses.
+    sqlite3.Error
+        If the transaction or either database write fails.
+    """
+    if record.analysis_id != creation.analysis_id:
+        raise ValueError("Report and creation records must have the same analysis ID.")
+
+    with get_connection() as con:
+        _ = con.execute("BEGIN IMMEDIATE")
+        existing_id, _ = search_prior_player_analyses(
+            record.report_id,
+            record.fight_id,
+            record.phase_id,
+            record.job,
+            record.player_name,
+            record.main_stat_pre_bonus,
+            record.secondary_stat_pre_bonus,
+            record.determination,
+            record.speed,
+            record.critical_hit,
+            record.direct_hit,
+            record.weapon_damage,
+            record.delay,
+            _connection=con,
+        )
+        if existing_id is not None:
+            return existing_id
+        _write_report(con, record, replace=False)
+        _write_creation(con, creation)
+    return record.analysis_id
 
 
 def check_valid_player_analysis_id(analysis_id: str | None) -> bool:
@@ -331,15 +403,22 @@ def retrieve_player_analysis_information(analysis_id: str) -> dict[str, Any] | N
 
 def update_report_table(record: PlayerAnalysisRecord) -> None:
     """Insert a validated player analysis into the report table."""
+    with get_connection() as con:
+        _write_report(con, record, replace=True)
+
+
+def _write_report(
+    con: sqlite3.Connection, record: PlayerAnalysisRecord, *, replace: bool
+) -> None:
+    """Write a report record on an existing connection."""
     columns = tuple(type(record).model_fields)
     placeholders = ", ".join("?" for _ in columns)
     column_sql = ", ".join(columns)
-    with get_connection() as con:
-        cur = con.cursor()
-        cur.execute(
-            f"INSERT OR REPLACE INTO report ({column_sql}) VALUES ({placeholders})",
-            record.to_row(),
-        )
+    insert = "INSERT OR REPLACE" if replace else "INSERT"
+    _ = con.execute(
+        f"{insert} INTO report ({column_sql}) VALUES ({placeholders})",
+        record.to_row(),
+    )
 
 
 def unflag_report_recompute(analysis_id: str) -> None:

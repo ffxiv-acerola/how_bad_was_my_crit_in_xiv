@@ -169,15 +169,20 @@ def test_player_analysis_id_validity(saved_party):
     assert player_analysis.check_valid_player_analysis_id(None) is False
 
 
-def test_duplicate_prior_analyses_are_an_internal_error(app_database):
-    """Fail loudly if two stored analyses match the same inputs."""
-    for analysis_id in ("first", "second"):
-        player_analysis.update_report_table(_record(analysis_id, "Healer", Job.WHITE_MAGE))
-
-    with pytest.raises(RuntimeError, match="duplicate"):
-        player_analysis.search_prior_player_analyses(
-            REPORT, 7, 0, "WhiteMage", "Healer", 5000, None, 2000, 400, 2500, 1000, 145, 3.44
+def test_duplicate_prior_analyses_reuse_a_deterministic_record(app_database, caplog):
+    """Reuse an existing analysis without breaking links to duplicate rows."""
+    for analysis_id in ("second", "first"):
+        record = _record(analysis_id, "Healer", Job.WHITE_MAGE)
+        player_analysis.update_report_table(
+            record.model_copy(update={"redo_rotation_flag": int(analysis_id == "first")})
         )
+
+    result = player_analysis.search_prior_player_analyses(
+        REPORT, 7, 0, "WhiteMage", "Healer", 5000, None, 2000, 400, 2500, 1000, 145, 3.44
+    )
+    assert result == ("first", True)
+    assert player_analysis.check_valid_player_analysis_id("second")
+    assert "duplicate" in caplog.text.lower()
 
 
 def test_non_tank_search_ignores_the_secondary_stat(app_database):

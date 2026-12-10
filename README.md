@@ -28,6 +28,11 @@ before starting v2. The deployment workflow still generates the legacy
 Initialize storage with `uv run python -m crit_app_v2.db.setup`, then run the
 application with `uv run python -m crit_app_v2.app`.
 
+Concurrent identical player analyses reuse one saved result. Their calculations
+may both complete, leaving unreferenced blob files for the unused result ID.
+Existing duplicate records remain accessible by their original links; reuse
+chooses the matching record with the lowest analysis ID.
+
 To permanently delete the database, its SQLite sidecars, and all cached blobs,
 run `just db-delete` (or `uv run python -m crit_app_v2.db.setup --delete`).
 The command displays the configured paths and requires typing `DELETE` in an

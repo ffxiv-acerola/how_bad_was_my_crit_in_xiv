@@ -91,10 +91,12 @@ def test_encounter_load_callback_persists_supported_server_response(
     assert result[0] == encounter_to_store(encounter)
 
 
+@pytest.mark.parametrize("existing_id", [None, "prior-id"], ids=["new", "concurrent-prior"])
 def test_analysis_callback_completes_rotation_and_persists_result(
     monkeypatch,
+    existing_id,
 ) -> None:
-    """Run the full analysis flow and persist its result before redirecting."""
+    """Save a new result or redirect when a concurrent request saved it first."""
     encounter = _encounter()
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_encounter", lambda _report, _fight: encounter)
     prior_searches: list[tuple] = []
@@ -133,18 +135,26 @@ def test_analysis_callback_completes_rotation_and_persists_result(
     )
     saved_records = []
     monkeypatch.setattr("crit_app_v2.pages.analysis.save_player_analysis_blobs", lambda *args: None)
-    monkeypatch.setattr("crit_app_v2.pages.analysis.update_report_table", saved_records.append)
-    monkeypatch.setattr("crit_app_v2.pages.analysis.update_player_analysis_creation_table", lambda _record: None)
+
+    def save_if_new(record, creation):
+        saved_records.append(record)
+        assert creation.analysis_id == record.analysis_id
+        return existing_id or record.analysis_id
+
+    monkeypatch.setattr("crit_app_v2.pages.analysis.save_player_analysis_if_new", save_if_new)
     monkeypatch.setattr("crit_app_v2.pages.analysis.uuid4", lambda: "new-id")
 
     result = _analyze(encounter)
 
-    assert result[:2] == ("/analysis/new-id", "Analysis complete (33.3%).")
-    history = history_from_storage(result[2])
-    assert [(r.analysis_id, r.player_name, r.encounter_short_name) for r in history.records] == [
-        ("new-id", "Player", "m1s")
-    ]
-    assert history.records[0].percentile == pytest.approx(1 / 3)
+    if existing_id:
+        assert result == ("/analysis/prior-id", "", dash.no_update)
+    else:
+        assert result[:2] == ("/analysis/new-id", "Analysis complete (33.3%).")
+        history = history_from_storage(result[2])
+        assert [(r.analysis_id, r.player_name, r.encounter_short_name) for r in history.records] == [
+            ("new-id", "Player", "m1s")
+        ]
+        assert history.records[0].percentile == pytest.approx(1 / 3)
     assert len(prior_searches) == 1
     assert prior_searches[0][3:6] == ("Warrior", "Player", 4000)
     assert prior_searches[0][6] == 500

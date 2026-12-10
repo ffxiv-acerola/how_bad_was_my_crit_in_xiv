@@ -1,7 +1,12 @@
 """Tests for player-analysis database helpers."""
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime
+from threading import Event
+
+import pytest
 
 from crit_app_v2.db import player_analysis
 from crit_app_v2.game_data import Job
@@ -101,3 +106,78 @@ def test_update_report_table_maps_typed_record_to_named_columns(app_database, qu
 
     row = query_database("select analysis_id, job, main_stat, redo_dps_pdf_flag from report")[0]
     assert row == ("analysis-id", "Warrior", 4040, 0)
+
+
+def test_concurrent_save_reuses_one_analysis(app_database, query_database, monkeypatch) -> None:
+    """Concurrent saves of the same inputs publish only one complete analysis."""
+    first_searched = Event()
+    second_searched = Event()
+    search = player_analysis.search_prior_player_analyses
+
+    def coordinated_search(*args, **kwargs):
+        """Hold the first search open while the second save starts."""
+        result = search(*args, **kwargs)
+        if not first_searched.is_set():
+            first_searched.set()
+            second_searched.wait(timeout=1)
+        else:
+            second_searched.set()
+        return result
+
+    monkeypatch.setattr(player_analysis, "search_prior_player_analyses", coordinated_search)
+
+    def save(analysis_id: str) -> str:
+        """Save a completed analysis with the given ID."""
+        record = _record(analysis_id=analysis_id)
+        creation = player_analysis.PlayerAnalysisCreationRecord(analysis_id=analysis_id, creation_ts=datetime.now())
+        return player_analysis.save_player_analysis_if_new(record, creation)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(save, "first")
+        assert first_searched.wait(timeout=5)
+        second = executor.submit(save, "second")
+        results = [first.result(timeout=5), second.result(timeout=5)]
+
+    assert results[0] == results[1]
+    assert query_database("SELECT analysis_id FROM report") == [(results[0],)]
+    assert query_database("SELECT analysis_id FROM creation_player_analysis") == [(results[0],)]
+
+
+def test_analysis_save_rolls_back_if_creation_write_fails(app_database, query_database) -> None:
+    """A failed creation timestamp write must not publish the report."""
+    with closing(sqlite3.connect(app_database)) as connection, connection:
+        connection.execute(
+            "CREATE TRIGGER fail_creation BEFORE INSERT ON creation_player_analysis "
+            "BEGIN SELECT RAISE(ABORT, 'creation failed'); END"
+        )
+    record = _record()
+    creation = player_analysis.PlayerAnalysisCreationRecord(analysis_id=record.analysis_id, creation_ts=datetime.now())
+
+    with pytest.raises(sqlite3.IntegrityError, match="creation failed"):
+        player_analysis.save_player_analysis_if_new(record, creation)
+
+    assert query_database("SELECT analysis_id FROM report") == []
+
+
+def test_analysis_save_reuses_matches_but_saves_different_stats(app_database, query_database) -> None:
+    """Keep distinct builds while leaving an existing matching analysis unchanged."""
+    for analysis_id, critical_hit in (("first", 2500), ("duplicate", 2500), ("different", 2501)):
+        record = _record(analysis_id=analysis_id, critical_hit=critical_hit)
+        creation = player_analysis.PlayerAnalysisCreationRecord(analysis_id=analysis_id, creation_ts=datetime.now())
+        result = player_analysis.save_player_analysis_if_new(record, creation)
+        assert result == ("first" if analysis_id == "duplicate" else analysis_id)
+
+    assert set(query_database("SELECT analysis_id FROM report")) == {("first",), ("different",)}
+    assert set(query_database("SELECT analysis_id FROM creation_player_analysis")) == {("first",), ("different",)}
+
+
+def test_analysis_save_requires_matching_creation_id(app_database, query_database) -> None:
+    """Reject creation metadata for a different analysis without saving either row."""
+    record = _record()
+    creation = player_analysis.PlayerAnalysisCreationRecord(analysis_id="other", creation_ts=datetime.now())
+
+    with pytest.raises(ValueError, match="same analysis ID"):
+        player_analysis.save_player_analysis_if_new(record, creation)
+
+    assert query_database("SELECT analysis_id FROM report") == []
+    assert query_database("SELECT analysis_id FROM creation_player_analysis") == []

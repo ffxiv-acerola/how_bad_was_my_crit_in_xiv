@@ -57,9 +57,8 @@ from crit_app_v2.db.errors import (
 from crit_app_v2.db.player_analysis import (
     PlayerAnalysisCreationRecord,
     PlayerAnalysisRecord,
+    save_player_analysis_if_new,
     search_prior_player_analyses,
-    update_player_analysis_creation_table,
-    update_report_table,
 )
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
@@ -833,13 +832,15 @@ def analyze_and_register_rotation(
         )
 
         save_player_analysis_blobs(analysis_id, rotation, distribution)
-        update_report_table(record)
-        update_player_analysis_creation_table(
+        saved_analysis_id = save_player_analysis_if_new(
+            record,
             PlayerAnalysisCreationRecord(
                 analysis_id=analysis_id,
                 creation_ts=analysis_datetime,
-            )
+            ),
         )
+        if saved_analysis_id != analysis_id:
+            return f"/analysis/{saved_analysis_id}", "", no_update
     except Exception as error:
         error_record = PlayerAnalysisErrorRecord(
             report_id=prepared_analysis.encounter.encounter_url.report_id,
