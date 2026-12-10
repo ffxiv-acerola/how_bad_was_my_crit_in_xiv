@@ -59,6 +59,25 @@ def test_every_callback_id_exists_in_the_rendered_layout(app_database):
     assert static_ids - ids == set()
 
 
+def test_analysis_button_shows_loading_only_while_submission_runs():
+    """Prevent repeat submissions and show progress until the callback finishes."""
+    spec = next(
+        callback
+        for callback in GLOBAL_CALLBACK_LIST
+        if {"id": "player-analyze-button", "property": "n_clicks"} in callback["inputs"]
+    )
+    assert spec["running"] == {
+        "running": {
+            "player-analyze-button.disabled": True,
+            "player-analyze-button.loading": True,
+        },
+        "runningOff": {
+            "player-analyze-button.disabled": False,
+            "player-analyze-button.loading": False,
+        },
+    }
+
+
 def test_every_static_page_is_reachable_from_the_header():
     """Each registered page without a path parameter is linked from the header."""
     paths = {page["path"] for page in dash.page_registry.values() if "<" not in page["path"] and page["path"] != "/404"}

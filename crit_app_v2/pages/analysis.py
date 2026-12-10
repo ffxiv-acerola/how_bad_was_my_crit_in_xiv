@@ -584,6 +584,10 @@ def restrict_players_to_role(
     State("phase-select", "value"),
     State("player-select", "value"),
     State("analysis-history-v2", "data"),
+    running=[
+        (Output("player-analyze-button", "disabled"), True, False),
+        (Output("player-analyze-button", "loading"), True, False),
+    ],
     prevent_initial_call=True,
 )
 def analyze_and_register_rotation(
