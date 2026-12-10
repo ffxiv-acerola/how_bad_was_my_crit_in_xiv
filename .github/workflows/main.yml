@@ -45,8 +45,25 @@ jobs:
     - name: Run tests
       run: uv run pytest --junitxml=pytest-results.xml --cov --cov-report=xml --cov-report=html
 
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Setup uv
+      uses: astral-sh/setup-uv@v1
+
+    - name: Install browser-test dependencies
+      run: uv sync --group browser
+
+    - name: Install Chromium
+      run: uv run --group browser playwright install --with-deps chromium
+
+    - name: Run browser tests
+      run: uv run --group browser pytest -q tests/crit_app_v2/e2e --run-browser
+
   deploy:
-    needs: test
+    needs: [test, browser]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:

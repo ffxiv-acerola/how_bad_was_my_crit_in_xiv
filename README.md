@@ -38,6 +38,23 @@ run `just db-delete` (or `uv run python -m crit_app_v2.db.setup --delete`).
 The command displays the configured paths and requires typing `DELETE` in an
 interactive terminal; it refuses non-interactive input.
 
+#### Browser tests
+
+The opt-in Playwright suite uses a temporary database and synthetic XIVGear,
+FFLogs, and rotation data; it does not contact the external APIs. Install its
+dependencies and Chromium, then run:
+
+```sh
+uv sync --group browser
+uv run --group browser playwright install chromium
+uv run --group browser pytest -q tests/crit_app_v2/e2e --run-browser
+```
+
+CI runs the browser suite separately.
+
+See the [test suite guide](tests/README.md) for the full test layout and
+commands.
+
 ### Legacy v1 application
 
 The site uses:

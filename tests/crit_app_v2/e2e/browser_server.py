@@ -1,0 +1,141 @@
+"""Run an isolated v2 app with deterministic external-service responses."""
+
+import logging
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+import requests
+from werkzeug.serving import make_server
+
+from crit_app_v2.analysis.models import PreparedPlayerAnalysis
+from crit_app_v2.build_providers import xivgear
+from crit_app_v2.db.setup import initialize_database
+from crit_app_v2.fflogs_encounters import encounters
+
+REPORT_ID = "abcdefghijklmnop"
+BUILD_URL = "https://xivgear.app/?page=bis|nin|current"
+
+
+def _xivgear_response(raw_url):
+    """Return a synthetic two-set sheet without contacting XIVGear."""
+    if str(raw_url) != BUILD_URL:
+        raise ValueError(f"Unexpected XIVGear URL: {raw_url}")
+    stats = {
+        "job": "NIN",
+        "dexterity": 6494,
+        "determination": 2527,
+        "skillspeed": 420,
+        "crit": 3605,
+        "dhit": 1961,
+        "wdPhys": 158,
+    }
+    return {
+        "sets": [
+            {"name": "First test set", "computedStats": stats},
+            {
+                "name": "Second test set",
+                "computedStats": {**stats, "crit": 3606},
+            },
+        ]
+    }
+
+
+def _fflogs_report(_query, variables, operation_name):
+    """Return a synthetic FFLogs encounter in the API's report shape."""
+    if operation_name != "EncounterInfo" or variables != {"code": REPORT_ID, "id": 7}:
+        raise ValueError(f"Unexpected FFLogs request: {operation_name} {variables}")
+    return {
+        "fights": [
+            {
+                "name": "Black Cat",
+                "encounterID": 93,
+                "kill": True,
+                "startTime": 1000,
+                "endTime": 101000,
+                "combatTime": 100000,
+                "lastPhase": 0,
+                "friendlyPets": None,
+                "enemyNPCs": None,
+            }
+        ],
+        "playerDetails": {
+            "data": {
+                "playerDetails": {
+                    "dps": [
+                        {
+                            "name": "Browser Tester",
+                            "id": 12,
+                            "server": "Test Server",
+                            "type": "Ninja",
+                        }
+                    ]
+                }
+            }
+        },
+    }
+
+
+def _rotation(_prepared: PreparedPlayerAnalysis):
+    """Return a picklable rotation for the real persistence and results pages."""
+    return SimpleNamespace(
+        rotation_df=pd.DataFrame({"action": ["Test Action"]}),
+        actions_df=pd.DataFrame({"amount": [100000]}),
+        action_dps=pd.DataFrame({"ability_name": ["Test Action"], "amount": [1000.0]}),
+        fight_dps_time=100.0,
+        fight_name="Black Cat",
+        fight_start_time=0,
+    )
+
+
+def _distribution(*_args, **_kwargs):
+    """Return a small valid distribution without querying FFLogs."""
+    support = np.array([1000.0, 1500.0, 2000.0])
+    density = np.array([0.0002, 0.0004, 0.0002])
+    return SimpleNamespace(
+        t=100.0,
+        rotation_mean=1500.0,
+        rotation_variance=1.0,
+        rotation_std=1.0,
+        rotation_skewness=0.0,
+        rotation_dps_distribution=density,
+        rotation_dps_support=support,
+        unique_actions_distribution={"Test Action": {"support": support, "dps_distribution": density}},
+    )
+
+
+def _unexpected_request(*_args, **_kwargs):
+    """Fail explicitly if a test accidentally tries to reach an external API."""
+    raise RuntimeError("Unexpected outgoing HTTP request in browser test")
+
+
+def main():
+    """Initialize temporary storage and serve the test app on an ephemeral port."""
+    logging.basicConfig(level=logging.INFO, force=True)
+    initialize_database()
+    with (
+        patch.object(xivgear, "_query_xiv_gear_sets", new=_xivgear_response),
+        patch.object(encounters, "query_report", new=_fflogs_report),
+        patch.object(requests.sessions.Session, "request", new=_unexpected_request),
+    ):
+        import dash
+
+        from crit_app_v2.app import server
+
+        analysis_page = next(page for page in dash.page_registry.values() if page["path"] == "/analysis")
+        analysis = sys.modules[analysis_page["module"]]
+        with (
+            patch.object(analysis, "build_rotation_table", new=_rotation),
+            patch.object(analysis, "rotation_analysis", new=_distribution),
+        ):
+            http_server = make_server("127.0.0.1", 0, server, threaded=True)
+            Path(os.environ["BROWSER_TEST_PORT_FILE"]).write_text(str(http_server.server_port), encoding="utf-8")
+            http_server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
