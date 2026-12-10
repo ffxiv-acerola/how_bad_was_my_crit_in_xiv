@@ -301,7 +301,7 @@ def test_saved_page_keeps_actions_when_rotation_results_fail(monkeypatch, result
     assert "private rotation detail" in caplog.text
 
 
-def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch) -> None:
+def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch, caplog) -> None:
     """Render not-found and load-error states without attempting access logging."""
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: None)
     assert "404 Not Found" in str(layout("missing").to_plotly_json())
@@ -311,6 +311,8 @@ def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch) -> No
 
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", fail)
     assert "missing blob" in str(layout("broken").to_plotly_json())
+    assert "missing blob" in caplog.text
+    assert "broken" in caplog.text
 
 
 def test_result_interpretation_opens_on_click() -> None:

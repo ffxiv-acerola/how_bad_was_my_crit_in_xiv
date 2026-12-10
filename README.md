@@ -106,6 +106,9 @@ uv run gunicorn -w $CRIT_APP_ERRORS_WORKERS -b 0.0.0.0:8001 crit_app_v2.errors_a
 Visit http://localhost:8001/errors/ and authenticate. Edit the Resolved
 checkboxes and select **Sync errors** to save edits and refresh the dashboard.
 Click an Error or Traceback cell to view and copy its full text.
+Saved-analysis loading errors, invalid stored encounter data, and failures to
+write an analysis error are also reported through the application's Python
+logger; consult the application server logs for these failures.
 Use HTTPS when exposing the dashboard beyond localhost.
 If an edited error changed since it was loaded, sync saves none of the edits;
 reload the page and review the current errors before making changes again.

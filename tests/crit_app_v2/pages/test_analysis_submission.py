@@ -125,7 +125,7 @@ def test_stale_or_missing_client_state_is_rejected(overrides, message, stored_en
 
 
 @pytest.mark.parametrize("failure", [None, ValueError("bad rows")], ids=["missing", "invalid-rows"])
-def test_unavailable_server_encounter_is_rejected(monkeypatch, no_prior_work, failure):
+def test_unavailable_server_encounter_is_rejected(monkeypatch, no_prior_work, failure, caplog):
     """Reject when the trusted encounter is absent or cannot be loaded."""
 
     def load(_report, _fight):
@@ -136,6 +136,10 @@ def test_unavailable_server_encounter_is_rejected(monkeypatch, no_prior_work, fa
     monkeypatch.setattr(analysis, "load_encounter", load)
 
     assert _submit() == (dash.no_update, UNAVAILABLE, dash.no_update)
+    if failure is not None:
+        assert "bad rows" in caplog.text
+    else:
+        assert not caplog.records
 
 
 def test_unsupported_encounter_is_rejected(monkeypatch, no_prior_work):
@@ -227,7 +231,7 @@ def test_rotation_failure_is_logged_and_reported(monkeypatch, new_analysis):
     assert (logged[0].player_id, logged[0].error_message, logged[0].job) == (12, "fflogs exploded", "Warrior")
 
 
-def test_error_logging_failure_does_not_hide_the_original_error(monkeypatch, new_analysis):
+def test_error_logging_failure_does_not_hide_the_original_error(monkeypatch, new_analysis, caplog):
     """Report both errors when the failure cannot be logged."""
 
     def fail(_prepared):
@@ -244,3 +248,5 @@ def test_error_logging_failure_does_not_hide_the_original_error(monkeypatch, new
         "Player analysis failed: fflogs exploded. Error logging failed: db locked",
         dash.no_update,
     )
+    assert "fflogs exploded" in caplog.text
+    assert "db locked" in caplog.text

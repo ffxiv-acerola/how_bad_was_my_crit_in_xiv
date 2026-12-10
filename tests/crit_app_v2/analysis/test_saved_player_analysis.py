@@ -269,7 +269,7 @@ def test_recompute_failure_writes_an_error_row_and_reraises(saved_database: Path
     assert rows == [(12, "fflogs exploded")]
 
 
-def test_failure_to_log_does_not_mask_the_original_error(saved_database: Path, monkeypatch) -> None:
+def test_failure_to_log_does_not_mask_the_original_error(saved_database: Path, monkeypatch, caplog) -> None:
     """Re-raise the recomputation error even if writing the error row fails."""
     _set_flags(1, 0)
 
@@ -284,3 +284,5 @@ def test_failure_to_log_does_not_mask_the_original_error(saved_database: Path, m
 
     with pytest.raises(RuntimeError, match="fflogs exploded"):
         saved.load_saved_player_analysis("saved-id")
+    assert "fflogs exploded" in caplog.text
+    assert "db locked" in caplog.text

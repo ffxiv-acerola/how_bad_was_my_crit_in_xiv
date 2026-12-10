@@ -1,5 +1,6 @@
 """Load and refresh persisted player analyses for the results page."""
 
+import logging
 import traceback
 from dataclasses import dataclass
 
@@ -33,6 +34,8 @@ from crit_app_v2.db.player_analysis import (
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel
 from crit_app_v2.game_data import JOB_SPECS, Role
 from crit_app_v2.game_data.encounters import get_encounter_spec
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -152,8 +155,7 @@ def _log_recompute_error(
             )
         )
     except Exception:
-        # Reporting must not mask the original recomputation failure.
-        pass
+        logger.exception("Unable to record saved analysis recomputation failure")
 
 
 def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:

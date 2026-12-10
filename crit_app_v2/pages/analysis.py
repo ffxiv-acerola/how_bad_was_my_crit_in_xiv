@@ -118,6 +118,7 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
         try:
             saved = load_saved_player_analysis(analysis_id)
         except Exception as error:
+            logger.exception("Unable to load player analysis %s", analysis_id)
             return dmc.Container(
                 dmc.Alert(
                     f"Unable to load player analysis: {error}",
@@ -656,6 +657,11 @@ def analyze_and_register_rotation(
             stored_encounter.fight_id_resolved,
         )
     except (ValidationError, ValueError):
+        logger.exception(
+            "Unable to load stored encounter %s fight %s",
+            stored_encounter.encounter_url.report_id,
+            stored_encounter.fight_id_resolved,
+        )
         return (
             no_update,
             "Please resubmit the FFLogs URL; the encounter is unavailable.",
@@ -864,6 +870,7 @@ def analyze_and_register_rotation(
         try:
             insert_error_player_analysis(error_record)
         except Exception as logging_error:
+            logger.exception("Unable to record player analysis failure")
             return (
                 no_update,
                 f"Player analysis failed: {error}. Error logging failed: {logging_error}",
