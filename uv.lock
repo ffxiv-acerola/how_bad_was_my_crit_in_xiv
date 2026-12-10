@@ -650,8 +650,6 @@ browser = [
 dev = [
     { name = "basedpyright" },
     { name = "hatchling" },
-    { name = "ipykernel" },
-    { name = "nbformat" },
     { name = "pre-commit" },
     { name = "pydocstringformatter" },
     { name = "pytest" },
@@ -659,6 +657,10 @@ dev = [
     { name = "pytest-html" },
     { name = "ruff" },
     { name = "rust-just" },
+]
+local = [
+    { name = "ipykernel" },
+    { name = "nbformat" },
 ]
 
 [package.metadata]
@@ -689,8 +691,6 @@ browser = [{ name = "pytest-playwright", specifier = ">=0.7.0,<1.0.0" }]
 dev = [
     { name = "basedpyright", specifier = ">=1.40.2,<2.0.0" },
     { name = "hatchling" },
-    { name = "ipykernel", specifier = ">=6.29.5,<7.0.0" },
-    { name = "nbformat", specifier = ">=5.10.4,<6.0.0" },
     { name = "pre-commit", specifier = ">=4.0.1,<5.0.0" },
     { name = "pydocstringformatter", specifier = ">=0.7.3,<1.0.0" },
     { name = "pytest", specifier = ">=8.3.4,<9.0.0" },
@@ -698,6 +698,10 @@ dev = [
     { name = "pytest-html", specifier = ">=3.1.0,<4.0.0" },
     { name = "ruff", specifier = ">=0.6.4,<1.0.0" },
     { name = "rust-just", specifier = ">=1.59.0" },
+]
+local = [
+    { name = "ipykernel", specifier = ">=6.29.5,<7.0.0" },
+    { name = "nbformat", specifier = ">=5.10.4,<6.0.0" },
 ]
 
 [[package]]

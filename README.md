@@ -15,6 +15,11 @@ pre-commit hook if needed. Run `uv sync --group dev` first to create the virtual
 environment and install development dependencies. Hook installation uses
 `uv run`, which may sync dependencies.
 
+For notebook exploration, install the optional local dependencies with
+`uv sync --group local`. Regular `uv run` commands retain these packages, but
+an exact `uv sync` without `--group local` removes them. To retain both local
+and browser dependencies, use `uv sync --group local --group browser`.
+
 V2 loads the root `.env` regardless of the working directory. Process
 environment variables take precedence. Relative `DB_URI` and `BLOB_URI` paths
 are resolved from the current working directory, so absolute paths are

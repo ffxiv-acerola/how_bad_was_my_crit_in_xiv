@@ -38,16 +38,18 @@ browser = [
 ]
 dev = [
     "ruff>=0.6.4, <1.0.0",
-    "ipykernel>=6.29.5, <7.0.0",
     "pre-commit>=4.0.1, <5.0.0",
     "pydocstringformatter>=0.7.3, <1.0.0",
     "pytest>=8.3.4, <9.0.0",
     "pytest-cov>=6.0.0, <7.0.0",
     "pytest-html>=3.1.0, <4.0.0",
-    "nbformat>=5.10.4, <6.0.0",
     "hatchling",
     "basedpyright>=1.40.2, <2.0.0",
     "rust-just>=1.59.0",
+]
+local = [
+    "ipykernel>=6.29.5, <7.0.0",
+    "nbformat>=5.10.4, <6.0.0",
 ]
 
 [tool.ruff]
