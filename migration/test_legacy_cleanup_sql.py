@@ -1,0 +1,196 @@
+"""Tests for the explicit legacy-analysis cleanup SQL."""
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from crit_app_v2.db.player_analysis import PlayerAnalysisRecord, update_report_table
+from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
+
+SCRIPT = Path("crit_app_v2/db/maintenance/clean_legacy_analyses.sql")
+
+
+def _report(analysis_id: str, **overrides: object) -> PlayerAnalysisRecord:
+    """Build a stored player analysis at valid lower stat boundaries."""
+    data: dict[str, object] = {
+        "analysis_id": analysis_id,
+        "report_id": "abcdefghijklmnop",
+        "fight_id": 7,
+        "phase_id": 0,
+        "encounter_name": "Boss",
+        "active_dps_time": 100.0,
+        "job": Job.WARRIOR,
+        "player_name": "Player",
+        "main_stat_pre_bonus": STAT_INPUTS[Stats.MAIN_STAT].lower,
+        "main_stat": 3150,
+        "main_stat_type": "strength",
+        "secondary_stat_pre_bonus": STAT_INPUTS[Stats.TENACITY].lower,
+        "secondary_stat": STAT_INPUTS[Stats.TENACITY].lower,
+        "secondary_stat_type": "tenacity",
+        "determination": STAT_INPUTS[Stats.DETERMINATION].lower,
+        "speed": STAT_INPUTS[Stats.SPEED_STAT].lower,
+        "critical_hit": STAT_INPUTS[Stats.CRITICAL_HIT].lower,
+        "direct_hit": STAT_INPUTS[Stats.DIRECT_HIT].lower,
+        "weapon_damage": STAT_INPUTS[Stats.WEAPON_DAMAGE].lower,
+        "delay": 3.36,
+        "medication_amount": -1,
+        "party_bonus": 1.05,
+    }
+    data.update(overrides)
+    return PlayerAnalysisRecord.model_validate(data)
+
+
+def _run_cleanup(path: Path) -> None:
+    """Execute the maintenance script against a temporary production-schema DB."""
+    with sqlite3.connect(path) as db:
+        db.executescript(SCRIPT.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("stat", list(Stats), ids=[stat.value for stat in Stats])
+@pytest.mark.parametrize("boundary", ["lower", "upper"], ids=["minimum", "maximum"])
+def test_cleanup_respects_every_canonical_stat_boundary(app_database, stat, boundary):
+    """Delete out-of-range reports while keeping reports on inclusive boundaries."""
+    column = {
+        Stats.MAIN_STAT: "main_stat_pre_bonus",
+        Stats.DETERMINATION: "determination",
+        Stats.SPEED_STAT: "speed",
+        Stats.CRITICAL_HIT: "critical_hit",
+        Stats.DIRECT_HIT: "direct_hit",
+        Stats.WEAPON_DAMAGE: "weapon_damage",
+        Stats.TENACITY: "secondary_stat_pre_bonus",
+    }[stat]
+    limits = STAT_INPUTS[stat]
+    value = getattr(limits, boundary)
+    outside = value - 1 if boundary == "lower" else value + 1
+    update_report_table(_report("valid", **{column: value}))
+    update_report_table(_report("invalid", **{column: outside}))
+
+    _run_cleanup(app_database)
+
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT analysis_id FROM report").fetchall() == [("valid",)]
+
+
+@pytest.mark.parametrize(
+    "job",
+    [job for job, spec in JOB_SPECS.items() if spec.role is Role.TANK],
+    ids=lambda job: job.value,
+)
+def test_cleanup_requires_tenacity_for_every_tank(app_database, job):
+    """Remove Tank reports with missing Tenacity."""
+    update_report_table(_report("invalid", job=job, secondary_stat_pre_bonus=None))
+
+    _run_cleanup(app_database)
+
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT count(*) FROM report").fetchone()[0] == 0
+
+
+def test_cleanup_preserves_non_tank_legacy_secondary_stats(app_database):
+    """Do not treat legacy healer Strength as Tank Tenacity."""
+    update_report_table(
+        _report("healer", job=Job.WHITE_MAGE, secondary_stat_pre_bonus=214)
+    )
+
+    _run_cleanup(app_database)
+
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT analysis_id FROM report").fetchall() == [("healer",)]
+
+
+def test_cleanup_removes_player_history_and_preserves_party_reports(app_database):
+    """Delete invalid player records without changing related party analyses."""
+    update_report_table(_report("invalid", determination=0))
+    update_report_table(_report("valid"))
+    with sqlite3.connect(app_database) as db:
+        db.executemany(
+            "INSERT INTO access VALUES (?, ?)",
+            [
+                (name, "2024-01-01")
+                for name in ("invalid", "valid", "party-invalid", "party-valid")
+            ],
+        )
+        db.executemany(
+            "INSERT INTO creation_player_analysis VALUES (?, ?)",
+            [(name, "2024-01-01") for name in ("invalid", "valid")],
+        )
+        for party, player in (("party-invalid", "invalid"), ("party-valid", "valid")):
+            db.execute(
+                "INSERT INTO party_report VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?)",
+                (party, "abcdefghijklmnop", 7, 0, player, "p2", "p3", "p4", 0),
+            )
+
+    _run_cleanup(app_database)
+
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT analysis_id FROM report").fetchall() == [("valid",)]
+        assert set(
+            db.execute("SELECT party_analysis_id FROM party_report").fetchall()
+        ) == {
+            ("party-invalid",),
+            ("party-valid",),
+        }
+        assert db.execute(
+            "SELECT analysis_id FROM creation_player_analysis"
+        ).fetchall() == [("valid",)]
+        assert set(db.execute("SELECT analysis_id FROM access").fetchall()) == {
+            ("valid",),
+            ("party-invalid",),
+            ("party-valid",),
+        }
+
+
+def test_cleanup_repairs_only_unambiguous_limit_break_times(app_database):
+    """Use unanimous playable-player kill times and leave ambiguous fights untouched."""
+    with sqlite3.connect(app_database) as db:
+        rows = [
+            (7, 1, "Warrior", "Tank", 100.0),
+            (7, 2, "WhiteMage", "Healer", 100.0),
+            (7, 3, "LimitBreak", "Limit Break", 105.0),
+            (8, 1, "Warrior", "Tank", 100.0),
+            (8, 2, "WhiteMage", "Healer", 101.0),
+            (8, 3, "LimitBreak", "Limit Break", 105.0),
+            (9, 3, "LimitBreak", "Limit Break", 105.0),
+        ]
+        db.executemany(
+            "INSERT INTO encounter VALUES ('abcdefghijklmnop', ?, 93, 0, 'Boss', ?, 'Actor', NULL, ?, NULL, NULL, ?, ?)",
+            [(fight, time, actor, job, role) for fight, actor, job, role, time in rows],
+        )
+
+    _run_cleanup(app_database)
+    _run_cleanup(app_database)
+
+    with sqlite3.connect(app_database) as db:
+        assert db.execute(
+            "SELECT fight_id, kill_time FROM encounter WHERE job='LimitBreak' ORDER BY fight_id"
+        ).fetchall() == [
+            (7, 100.0),
+            (8, 105.0),
+            (9, 105.0),
+        ]
+
+
+def test_cleanup_rolls_back_all_changes_if_repair_fails(app_database):
+    """Keep reports and history intact if a later repair statement fails."""
+    update_report_table(_report("invalid", determination=0))
+    with sqlite3.connect(app_database) as db:
+        db.execute("INSERT INTO access VALUES ('invalid', '2024-01-01')")
+        db.executemany(
+            "INSERT INTO encounter VALUES ('abcdefghijklmnop', 7, 93, 0, 'Boss', ?, 'Actor', NULL, ?, NULL, NULL, ?, ?)",
+            [(100.0, 1, "Warrior", "Tank"), (105.0, 3, "LimitBreak", "Limit Break")],
+        )
+        db.execute(
+            """CREATE TRIGGER reject_repair BEFORE UPDATE ON encounter
+               BEGIN SELECT RAISE(ABORT, 'repair failed'); END"""
+        )
+
+    with pytest.raises(sqlite3.IntegrityError, match="repair failed"):
+        _run_cleanup(app_database)
+
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT analysis_id FROM report").fetchall() == [("invalid",)]
+        assert db.execute("SELECT analysis_id FROM access").fetchall() == [("invalid",)]
+        assert db.execute(
+            "SELECT kill_time FROM encounter WHERE job='LimitBreak'"
+        ).fetchone() == (105.0,)
