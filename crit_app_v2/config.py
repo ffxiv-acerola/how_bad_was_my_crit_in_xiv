@@ -20,3 +20,6 @@ FFLOGS_TOKEN = _required_setting("FFLOGS_TOKEN")
 DB_URI = Path(_required_setting("DB_URI")).resolve()
 BLOB_URI = Path(_required_setting("BLOB_URI")).resolve()
 DEBUG = _required_setting("DASH_DEBUG").lower() == "true"
+REACT_VERSION = (
+    _required_setting("REACT_VERSION") if "REACT_VERSION" in os.environ else "19.2.4"
+)

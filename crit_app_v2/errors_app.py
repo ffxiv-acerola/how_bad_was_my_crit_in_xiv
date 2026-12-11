@@ -16,7 +16,7 @@ from dash.exceptions import PreventUpdate
 from flask import Flask
 from pydantic import BaseModel, StrictBool
 
-from crit_app_v2.config import DEBUG
+from crit_app_v2.config import DEBUG, REACT_VERSION
 from crit_app_v2.db.error_dashboard import (
     ErrorScope,
     ErrorSyncConflict,
@@ -27,7 +27,7 @@ from crit_app_v2.ui.error_dashboard import COLUMN_DEFS, error_chart, error_rows
 
 logger = logging.getLogger(__name__)
 
-_set_react_version("19.2.4")
+_set_react_version(REACT_VERSION)
 errors_app = dash.Dash(
     __name__,
     url_base_pathname="/errors/",

@@ -24,7 +24,24 @@ V2 loads the root `.env` regardless of the working directory. Process
 environment variables take precedence. Relative `DB_URI` and `BLOB_URI` paths
 are resolved from the current working directory, so absolute paths are
 recommended. `DASH_DEBUG` enables debug mode only when its value is `true`,
-case-insensitively.
+case-insensitively. Both Dash applications use `REACT_VERSION`, which defaults
+to `19.2.4` if unset. An explicitly blank version is rejected; Dash rejects
+versions it does not support. A different supported version is not necessarily
+compatible with the app's components.
+
+V2 does not use a `BASE_PATH` setting: v2 resources use package-relative paths,
+while `DB_URI` and `BLOB_URI` control storage locations independently. The
+rotation backend still reads job data relative to the working directory, as do
+the potency-generation scripts, so run the application and those scripts from
+the repository root.
+
+The example also lists the legacy Supervisor/Gunicorn settings `CRIT_APP_USER`,
+`CRIT_APP_DIR`, `GUNICORN_PATH`, `CRIT_APP_WORKERS`, and
+`CRIT_APP_ERRORS_WORKERS` for deployment reference. These are not read by v2
+Python code. Gunicorn command-line options and Supervisor's `ENV_` substitutions
+need them exported **before** those processes start; loading `.env` inside the
+Python application is too late. For example, direnv can load them in an
+interactive shell, but Supervisor must receive them in its own environment.
 
 Deployment preserves the server's root `.env`; provision it on the server
 before starting v2. The deployment workflow still generates the legacy
@@ -107,6 +124,7 @@ The site uses:
 First, set up the necessary environment variables.
 
 ```bash
+export CRIT_APP_USER="service-user" # User running the Supervisor programs
 export CRIT_APP_DIR="/path/to/your/repo" # Absolute repo directory
 export GUNICORN_PATH="/path/to/gunicorn" # Path to gunicorn in venv
 export CRIT_APP_WORKERS=5 # (2 * N_CPU + 1)

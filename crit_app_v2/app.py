@@ -9,7 +9,7 @@ from dash import Input, Output, dcc
 from dash.exceptions import PreventUpdate
 from flask import Flask, Response, request
 
-from crit_app_v2.config import DEBUG
+from crit_app_v2.config import DEBUG, REACT_VERSION
 from crit_app_v2.ui.app_shell import app_header, app_stores
 from crit_app_v2.ui.metas import (
     add_canonical_url_meta_tag,
@@ -17,7 +17,7 @@ from crit_app_v2.ui.metas import (
     application_meta_tags,
 )
 
-dash._dash_renderer._set_react_version("19.2.4")
+dash._dash_renderer._set_react_version(REACT_VERSION)
 
 PAGES_FOLDER = Path(__file__).parent / "pages"
 

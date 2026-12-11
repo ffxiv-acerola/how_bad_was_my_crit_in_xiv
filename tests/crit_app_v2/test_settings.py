@@ -26,7 +26,7 @@ def _run_settings(
 ) -> subprocess.CompletedProcess[str]:
     """Import an isolated settings module with a controlled environment."""
     environment = os.environ.copy()
-    for name in ("FFLOGS_TOKEN", "DB_URI", "BLOB_URI", "DASH_DEBUG", "PYTHON_DOTENV_DISABLED"):
+    for name in ("FFLOGS_TOKEN", "DB_URI", "BLOB_URI", "DASH_DEBUG", "REACT_VERSION", "PYTHON_DOTENV_DISABLED"):
         environment.pop(name, None)
     environment.update(values)
     environment["PYTHONPATH"] = str(project)
@@ -97,4 +97,65 @@ def test_root_dotenv_and_environment_precedence(isolated_project: Path) -> None:
         "assert s.DEBUG is True"
     )
     result = _run_settings(isolated_project, {"FFLOGS_TOKEN": "environment-token"}, code)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("react_version", "expected"),
+    [(None, "19.2.4"), ("18.3.1", "18.3.1")],
+    ids=["default", "configured"],
+)
+def test_react_version_setting(isolated_project: Path, react_version: str | None, expected: str) -> None:
+    """Keep the current React version by default and honor an explicit version."""
+    values = {
+        "FFLOGS_TOKEN": "test-token",
+        "DB_URI": "/tmp/reports.db",
+        "BLOB_URI": "/tmp/blobs",
+        "DASH_DEBUG": "false",
+    }
+    if react_version is not None:
+        values["REACT_VERSION"] = react_version
+    result = _run_settings(
+        isolated_project, values, f"import isolated.settings as s; assert s.REACT_VERSION == {expected!r}"
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_blank_react_version_is_rejected(isolated_project: Path) -> None:
+    """Reject an explicitly blank React version instead of silently defaulting."""
+    values = {
+        "FFLOGS_TOKEN": "test-token",
+        "DB_URI": "/tmp/reports.db",
+        "BLOB_URI": "/tmp/blobs",
+        "DASH_DEBUG": "false",
+        "REACT_VERSION": " ",
+    }
+    result = _run_settings(isolated_project, values)
+    assert result.returncode != 0
+    assert "Missing required setting: REACT_VERSION" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "module",
+    ["crit_app_v2.app", "crit_app_v2.errors_app"],
+    ids=["public-app", "error-dashboard"],
+)
+def test_apps_use_configured_react_version(monkeypatch: pytest.MonkeyPatch, module: str) -> None:
+    """Both Dash entry points pass the configured version to the renderer."""
+    monkeypatch.setenv("REACT_VERSION", "18.3.1")
+    monkeypatch.setenv("ERROR_DASHBOARD_USERNAME", "dashboard-test")
+    monkeypatch.setenv("ERROR_DASHBOARD_PASSWORD", "test-password")
+    monkeypatch.setenv("DASH_AUTH_SECRET", "test-secret")
+    code = (
+        "import dash._dash_renderer as renderer; "
+        "versions = []; renderer._set_react_version = versions.append; "
+        f"import {module}; assert versions == ['18.3.1']"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env=os.environ.copy(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert result.returncode == 0, result.stderr
