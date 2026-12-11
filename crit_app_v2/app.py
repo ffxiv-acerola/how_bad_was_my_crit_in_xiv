@@ -67,10 +67,11 @@ app.layout = dmc.MantineProvider(
     Input("url", "pathname"),
     prevent_initial_call=False,
 )
-def redirect_to_analysis(pathname: str) -> str:
-    """Redirect the application root to the player-analysis page."""
-    if pathname == "/":
-        return "/analysis"
+def redirect_legacy_paths(pathname: str) -> str:
+    """Redirect the root and legacy history path to their v2 routes."""
+    redirects = {"/": "/analysis", "/history": "/analysis_history"}
+    if pathname in redirects:
+        return redirects[pathname]
     raise PreventUpdate
 
 
