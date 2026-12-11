@@ -270,7 +270,7 @@ def test_saved_page_renders_rotation_and_action_results(monkeypatch, results_dat
     assert list(action_graph.figure.data[1].x) == [10.0, 20.0]
     assert _find_component(page, "player-results-tabs").value == "rotation"
     assert "100.0%" in str(page.to_plotly_json())
-    assert _find_component(page, {"type": "result-interpretation-open", "analysis_id": "saved-id"}) is not None
+    assert _find_component(page, "raw-dps-notice") is not None
     modal = _find_component(page, {"type": "result-interpretation-modal", "analysis_id": "saved-id"})
     assert modal.closeButtonProps["children"].children == "Close result explanation"
     assert _find_component(page, {"type": "analysis-copy", "analysis_id": "saved-id"}) is not None
@@ -372,10 +372,9 @@ def test_share_link_uses_current_origin_and_drops_query_and_fragment() -> None:
     """Copy the saved analysis URL on the current deployment, including its prefix."""
     result = update_analysis_share_link(
         "https://example.test/prefix/analysis/saved-id?foo=1#section",
-        {"type": "analysis-share-link", "analysis_id": "saved-id"},
+        {"type": "analysis-copy", "analysis_id": "saved-id"},
     )
     assert result == (
-        "https://example.test/prefix/analysis/saved-id",
         "https://example.test/prefix/analysis/saved-id",
         False,
     )
@@ -388,8 +387,7 @@ def test_share_link_uses_current_origin_and_drops_query_and_fragment() -> None:
 )
 def test_share_link_is_disabled_for_invalid_location(href) -> None:
     """Avoid copying a missing, mismatched, or unsupported location."""
-    assert update_analysis_share_link(href, {"type": "analysis-share-link", "analysis_id": "saved-id"}) == (
-        "",
+    assert update_analysis_share_link(href, {"type": "analysis-copy", "analysis_id": "saved-id"}) == (
         "",
         True,
     )

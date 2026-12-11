@@ -87,6 +87,7 @@ def _create_stat_grid(
                             [
                                 dmc.ListItem("Do not include 5% bonus to main stat."),
                                 dmc.ListItem("Include any food stat bonuses."),
+                                dmc.ListItem("Include any potions."),
                             ],
                             size="sm",
                             spacing="xs",

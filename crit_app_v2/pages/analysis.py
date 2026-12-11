@@ -96,7 +96,7 @@ from crit_app_v2.ui.player_results import (
     observed_rotation_result,
     player_result_summary,
     player_result_tabs,
-    saved_rotation_percentile,
+    saved_rotation_result,
 )
 
 dash.register_page(
@@ -165,7 +165,7 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
         encounter_selection = saved.encounter_selection
         encounter = encounter_selection.encounter
         player = encounter_selection.player
-        result_percentile = saved_rotation_percentile(saved)
+        rotation_result = saved_rotation_result(saved)
         update_access_table(
             PlayerAnalysisAccess(
                 analysis_id=analysis_id, access_datetime=datetime.datetime.now()
@@ -197,7 +197,21 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
                             [
                                 player_result_summary(
                                     player_name=player.player_name,
-                                    percentile=result_percentile,
+                                    percentile=(
+                                        rotation_result[1]
+                                        if rotation_result is not None
+                                        else None
+                                    ),
+                                    actual_dps=(
+                                        rotation_result[0]
+                                        if rotation_result is not None
+                                        else None
+                                    ),
+                                    distribution=(
+                                        saved.distribution
+                                        if rotation_result is not None
+                                        else None
+                                    ),
                                     analysis_id=analysis_id,
                                     xivanalysis_url=(
                                         f"https://xivanalysis.com/fflogs/"
@@ -235,25 +249,24 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
     prevent_initial_call=True,
 )
 def open_result_interpretation(n_clicks: int | None) -> bool:
-    """Open the result interpretation modal after the button is clicked."""
+    """Open the result interpretation modal after the link is clicked."""
     if not n_clicks:
         raise PreventUpdate
     return True
 
 
 @callback(
-    Output({"type": "analysis-share-link", "analysis_id": MATCH}, "value"),
     Output({"type": "analysis-copy", "analysis_id": MATCH}, "value"),
     Output({"type": "analysis-copy", "analysis_id": MATCH}, "disabled"),
     Input("url", "href"),
-    State({"type": "analysis-share-link", "analysis_id": MATCH}, "id"),
+    State({"type": "analysis-copy", "analysis_id": MATCH}, "id"),
 )
 def update_analysis_share_link(
     href: str | None, component_id: dict[str, str]
-) -> tuple[str, str, bool]:
+) -> tuple[str, bool]:
     """Build a copyable analysis URL from the current browser location."""
     if not href:
-        return "", "", True
+        return "", True
     try:
         parsed = urlsplit(href)
         if (
@@ -262,11 +275,11 @@ def update_analysis_share_link(
             or parsed.username is not None
             or not parsed.path.endswith(f"/analysis/{component_id['analysis_id']}")
         ):
-            return "", "", True
+            return "", True
     except ValueError:
-        return "", "", True
+        return "", True
     url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
-    return url, url, False
+    return url, False
 
 
 @callback(
