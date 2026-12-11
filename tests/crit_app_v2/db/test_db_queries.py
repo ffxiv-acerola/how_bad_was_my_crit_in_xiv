@@ -87,8 +87,8 @@ def saved_party(app_database):
 
 @pytest.mark.parametrize(
     ("stored", "expected"),
-    [(None, None), ("null", None), ("[]", []), ("[1, 2]", [1, 2])],
-    ids=["sql-null", "json-null", "empty", "ids"],
+    [(None, None), ("null", None), ("[]", []), ("[1, 2]", [1, 2]), ('"[1, 2]"', [1, 2])],
+    ids=["sql-null", "json-null", "empty", "ids", "legacy-double-encoded"],
 )
 def test_stored_id_lists_are_parsed(stored, expected):
     """Parse the JSON ID lists stored with an encounter."""
@@ -97,8 +97,16 @@ def test_stored_id_lists_are_parsed(stored, expected):
 
 @pytest.mark.parametrize(
     "stored",
-    ["not json", '{"a": 1}', '[1, "2"]', "[true]", "[1.5]"],
-    ids=["invalid-json", "object", "string-item", "boolean-item", "float-item"],
+    ["not json", '{"a": 1}', '[1, "2"]', "[true]", "[1.5]", '"not json"', '"[true]"'],
+    ids=[
+        "invalid-json",
+        "object",
+        "string-item",
+        "boolean-item",
+        "float-item",
+        "invalid-inner-json",
+        "invalid-inner-list",
+    ],
 )
 def test_malformed_stored_id_lists_are_rejected(stored):
     """Refuse stored ID lists that are not JSON lists of integers."""
@@ -111,6 +119,28 @@ def test_load_encounter_rejects_rows_that_disagree_about_the_fight(app_database)
     save_encounter(_encounter())
     with connection.get_connection() as db:
         db.execute("UPDATE encounter SET encounter_name = 'Other' WHERE player_id = 1")
+
+    with pytest.raises(ValueError, match="disagree"):
+        load_encounter(REPORT, 7)
+
+
+def test_load_encounter_compares_decoded_legacy_exclusions(app_database):
+    """Treat single- and double-encoded legacy exclusion lists as the same metadata."""
+    save_encounter(_encounter(excluded=[55]))
+    with connection.get_connection() as db:
+        db.execute("""UPDATE encounter SET excluded_enemy_ids = '"[55]"' WHERE player_id = 1""")
+
+    loaded = load_encounter(REPORT, 7)
+
+    assert loaded is not None
+    assert loaded.excluded_enemy_ids == [55]
+
+
+def test_load_encounter_rejects_different_decoded_exclusions(app_database):
+    """Reject genuinely different exclusion lists even when one is double encoded."""
+    save_encounter(_encounter(excluded=[55]))
+    with connection.get_connection() as db:
+        db.execute("""UPDATE encounter SET excluded_enemy_ids = '"[56]"' WHERE player_id = 1""")
 
     with pytest.raises(ValueError, match="disagree"):
         load_encounter(REPORT, 7)

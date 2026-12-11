@@ -20,6 +20,20 @@ def _stat_values() -> dict[str, int | None]:
     }
 
 
+@pytest.mark.parametrize(
+    ("main_stat", "valid"), [(2999, False), (3000, True), (3199, True)], ids=["below", "minimum", "previously-rejected"]
+)
+def test_main_stat_uses_relaxed_minimum(main_stat: int, valid: bool) -> None:
+    """Accept 3000 and above while continuing to reject 2999."""
+    values = _stat_values()
+    values["main_stat"] = main_stat
+    if valid:
+        ValidatedRoleBuild(role=Role.TANK, stats=RoleBuildStatsModel(**values))
+    else:
+        with pytest.raises(ValidationError, match="main_stat must be between"):
+            ValidatedRoleBuild(role=Role.TANK, stats=RoleBuildStatsModel(**values))
+
+
 @pytest.mark.parametrize("stat", list(Stats), ids=[stat.value for stat in Stats])
 @pytest.mark.parametrize("boundary", ["lower", "upper"], ids=["minimum", "maximum"])
 def test_validated_tank_build_accepts_canonical_boundaries(stat: Stats, boundary: str) -> None:

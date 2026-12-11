@@ -39,6 +39,13 @@ def test_complete_tank_form_is_valid_with_tenacity(valid_form_stats):
     assert result.errors[Stats.TENACITY] is None
 
 
+def test_form_accepts_relaxed_main_stat_minimum(valid_form_stats):
+    """Allow a main stat of 3000 during draft form validation."""
+    valid_form_stats[Stats.MAIN_STAT] = 3000
+
+    assert validate_job_stats_form(Role.TANK, valid_form_stats).is_valid
+
+
 def test_switching_complete_non_tank_form_to_tank_shows_missing_tenacity(valid_form_stats):
     """Require Tenacity when an otherwise complete form becomes a Tank form."""
     valid_form_stats[Stats.TENACITY] = None

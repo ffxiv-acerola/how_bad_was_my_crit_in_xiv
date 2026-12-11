@@ -21,11 +21,13 @@ def _id_list_to_db(value: list[int] | None) -> str | None:
 
 
 def _id_list_from_db(value: str | None) -> list[int] | None:
-    """Parse an optional JSON ID list from the encounter table."""
+    """Parse an ID list, including legacy double-encoded JSON."""
     if value is None:
         return None
     try:
-        parsed = json.loads(value)
+        parsed: object = json.loads(value)
+        if isinstance(parsed, str):
+            parsed = json.loads(parsed)
     except json.JSONDecodeError as error:
         raise ValueError("Stored encounter IDs must be valid JSON.") from error
     if parsed is None:
@@ -180,11 +182,12 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
         "last_phase_index",
         "encounter_name",
         "kill_time",
-        "excluded_enemy_ids",
     )
     first_row = rows[0]
+    excluded_enemy_ids = _id_list_from_db(first_row["excluded_enemy_ids"])
     if any(
         any(row[column] != first_row[column] for column in shared_columns)
+        or _id_list_from_db(row["excluded_enemy_ids"]) != excluded_enemy_ids
         for row in rows[1:]
     ):
         raise ValueError("Stored encounter rows disagree about fight metadata.")
@@ -222,7 +225,7 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
         encounter_name=first_row["encounter_name"],
         last_phase_index=first_row["last_phase_index"],
         kill_time=first_row["kill_time"],
-        excluded_enemy_ids=_id_list_from_db(first_row["excluded_enemy_ids"]),
+        excluded_enemy_ids=excluded_enemy_ids,
         players=personnel,
         limit_break=limit_break,
     )

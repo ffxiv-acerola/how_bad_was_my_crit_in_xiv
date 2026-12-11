@@ -106,7 +106,7 @@ class SpeedStatSpec:
 
 
 _INPUTS = [
-    StatInput(Stats.MAIN_STAT, 3200, 6700),
+    StatInput(Stats.MAIN_STAT, 3000, 6700),
     StatInput(Stats.DETERMINATION, 380, 5000),
     StatInput(Stats.SPEED_STAT, 380, 5000),
     StatInput(Stats.CRITICAL_HIT, 380, 5000),

@@ -42,6 +42,28 @@ may both complete, leaving unreferenced blob files for the unused result ID.
 Existing duplicate records remain accessible by their original links; reuse
 chooses the matching record with the lowest analysis ID.
 
+#### Legacy player-analysis cleanup
+
+The standalone SQL script
+[`clean_legacy_analyses.sql`](crit_app_v2/db/maintenance/clean_legacy_analyses.sql)
+**deletes** player reports with stats outside the current v2 ranges, dependent
+access and creation history. It preserves party reports (which may retain
+references to deleted player analyses), encounter rosters, error records, and
+blob files. It also repairs Limit Break kill times
+when all playable players in a fight agree; ambiguous fights are printed as
+warnings and left unchanged. The script prints affected counts and analysis IDs.
+
+Stop application writers and back up the database first. For example, with
+SQLite installed and `data/reports.db` as the intended database:
+
+```sh
+sqlite3 data/reports.db ".backup 'data/reports-before-legacy-cleanup.db'"
+sqlite3 -bail data/reports.db < crit_app_v2/db/maintenance/clean_legacy_analyses.sql
+```
+
+The cleanup runs in one transaction. Review the warnings and retain the backup;
+the SQL does not delete associated blob files.
+
 To permanently delete the database, its SQLite sidecars, and all cached blobs,
 run `just db-delete` (or `uv run python -m crit_app_v2.db.setup --delete`).
 The command displays the configured paths and requires typing `DELETE` in an
