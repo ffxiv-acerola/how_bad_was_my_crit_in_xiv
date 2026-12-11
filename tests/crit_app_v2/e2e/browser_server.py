@@ -77,6 +77,7 @@ def _fflogs_report(_query, variables, operation_name):
                 }
             }
         },
+        "table": {"data": {"entries": []}},
     }
 
 

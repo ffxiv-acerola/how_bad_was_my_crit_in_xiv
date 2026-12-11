@@ -11,7 +11,9 @@ from crit_app_v2.fflogs_encounters.models import (
     EncounterPersonnel,
     EncounterUrl,
     FFLogsEncounterReport,
+    FFLogsLimitBreakEntry,
     FFLogsReportFightData,
+    LimitBreakPersonnel,
 )
 from crit_app_v2.game_data import JOB_SPECS
 from crit_app_v2.game_data.encounters import get_excluded_enemy_ids
@@ -115,6 +117,26 @@ def _query_encounter_info(
 
     encounter = report_data.fights[0]
     players = report_data.player_details
+    limit_break_entries = [
+        entry
+        for entry in report_data.damage_entries
+        if entry.get("name") == "Limit Break"
+    ]
+    if len(limit_break_entries) > 1:
+        raise FFLogsError(
+            FFLogsErrorCategory.UNEXPECTED_RESPONSE,
+            detail="FFLogs returned multiple limit break actors.",
+        )
+    limit_break = None
+    if limit_break_entries:
+        try:
+            entry = FFLogsLimitBreakEntry.model_validate(limit_break_entries[0])
+        except ValidationError as error:
+            raise FFLogsError(
+                FFLogsErrorCategory.UNEXPECTED_RESPONSE,
+                detail="FFLogs returned an invalid limit break actor.",
+            ) from error
+        limit_break = LimitBreakPersonnel(player_id=entry.id)
 
     enemy_npcs = [npc for npc in encounter.enemy_npcs or [] if npc is not None]
     friendly_pets = [pet for pet in encounter.friendly_pets or [] if pet is not None]
@@ -167,7 +189,7 @@ def _query_encounter_info(
         kill_time=kill_time,
         excluded_enemy_ids=excluded_enemy_ids,
         players=personnel_list,
-        limit_break=None,
+        limit_break=limit_break,
     )
 
 

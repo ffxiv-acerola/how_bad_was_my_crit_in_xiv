@@ -20,6 +20,7 @@ query EncounterInfo($code: String!, $id: [Int!]) {
                 }
             }
             playerDetails(fightIDs: $id, includeCombatantInfo: false)
+            table(fightIDs: $id, dataType: DamageDone)
         }
     }
 }

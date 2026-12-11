@@ -4,11 +4,14 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from pydantic import AnyHttpUrl
+import pytest
+from pydantic import AnyHttpUrl, ValidationError
 
 from crit_app_v2.db import connection
 from crit_app_v2.db.encounter import (
     encounter_to_db_rows,
+    get_party_analysis_calculation_info,
+    get_player_analysis_job_records,
     load_encounter,
     save_encounter,
 )
@@ -17,6 +20,7 @@ from crit_app_v2.fflogs_encounters.models import (
     Encounter,
     EncounterPersonnel,
     EncounterUrl,
+    LimitBreakPersonnel,
 )
 from crit_app_v2.game_data import Job, Role
 
@@ -128,6 +132,84 @@ def test_saving_encounter_replaces_a_stale_roster(monkeypatch, tmp_path: Path) -
 
     assert loaded is not None
     assert [player.player_id for player in loaded.players] == [10]
+
+
+def test_limit_break_round_trips_and_is_removed_with_stale_roster(app_database) -> None:
+    """Store the non-playable actor separately and remove it when absent on refresh."""
+    original = _encounter([_player(10, Job.WARRIOR, Role.TANK)])
+    original.limit_break = LimitBreakPersonnel(player_id=99)
+
+    save_encounter(original)
+    loaded = load_encounter("abcdefghijklmnop", 7)
+
+    assert loaded is not None
+    assert loaded.players == original.players
+    assert loaded.limit_break == original.limit_break
+    assert encounter_to_db_rows(original)[-1][6:] == (
+        "Limit Break",
+        None,
+        99,
+        None,
+        "[101, 102]",
+        "LimitBreak",
+        "Limit Break",
+    )
+    assert get_party_analysis_calculation_info("abcdefghijklmnop", 7) == (93, 99, {10: [1010], 99: None})
+    assert [row["player_id"] for row in get_player_analysis_job_records("abcdefghijklmnop", 7)] == [10]
+
+    original.limit_break = None
+    save_encounter(original)
+    loaded = load_encounter("abcdefghijklmnop", 7)
+    assert loaded is not None
+    assert loaded.limit_break is None
+
+
+def test_loads_legacy_limit_break_row(app_database) -> None:
+    """Reconstruct legacy limit break rows without treating them as playable jobs."""
+    save_encounter(_encounter([_player(1, Job.WARRIOR, Role.TANK)]))
+    with connection.get_connection() as db:
+        db.execute(
+            "INSERT INTO encounter SELECT report_id, fight_id, encounter_id, last_phase_index, encounter_name, "
+            "kill_time, 'Limit Break', NULL, 99, NULL, excluded_enemy_ids, 'LimitBreak', 'Limit Break' "
+            "FROM encounter WHERE player_id = 1"
+        )
+    loaded = load_encounter("abcdefghijklmnop", 7)
+    assert loaded is not None
+    assert loaded.limit_break == LimitBreakPersonnel(player_id=99)
+    assert len(loaded.players) == 1
+
+
+@pytest.mark.parametrize("second_job", ["LimitBreak", "Warrior"], ids=["duplicate-actor", "mismatched-job"])
+def test_load_rejects_invalid_limit_break_rows(app_database, second_job) -> None:
+    """Reject duplicate actors and rows with inconsistent limit break identifiers."""
+    save_encounter(_encounter([_player(1, Job.WARRIOR, Role.TANK)]))
+    with connection.get_connection() as db:
+        db.execute(
+            "INSERT INTO encounter SELECT report_id, fight_id, encounter_id, last_phase_index, encounter_name, "
+            "kill_time, 'Limit Break', NULL, 99, NULL, excluded_enemy_ids, ?, 'Limit Break' "
+            "FROM encounter WHERE player_id = 1",
+            (second_job,),
+        )
+        if second_job == "LimitBreak":
+            db.execute(
+                "INSERT INTO encounter SELECT report_id, fight_id, encounter_id, last_phase_index, encounter_name, "
+                "kill_time, player_name, player_server, 100, pet_ids, excluded_enemy_ids, job, role "
+                "FROM encounter WHERE player_id = 99"
+            )
+    with pytest.raises((ValueError, ValidationError)):
+        load_encounter("abcdefghijklmnop", 7)
+
+
+def test_load_rejects_limit_break_with_pets(app_database) -> None:
+    """Reject stored pet IDs for the non-playable limit break actor."""
+    encounter = _encounter([_player(1, Job.WARRIOR, Role.TANK)])
+    encounter.limit_break = LimitBreakPersonnel(player_id=99)
+    save_encounter(encounter)
+    with connection.get_connection() as db:
+        db.execute("UPDATE encounter SET pet_ids = '[101]' WHERE player_id = 99")
+
+    with pytest.raises(ValueError, match="cannot have pets"):
+        load_encounter("abcdefghijklmnop", 7)
 
 
 def test_load_encounter_returns_none_when_no_player_rows_exist(monkeypatch, tmp_path: Path) -> None:

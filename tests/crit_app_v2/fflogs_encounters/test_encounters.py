@@ -186,6 +186,7 @@ def _encounter_report():
         "playerDetails": {
             "data": {"playerDetails": {"tanks": [{"name": "A", "id": 3, "server": "S", "type": "Paladin"}]}}
         },
+        "table": {"data": {"entries": []}},
     }
 
 

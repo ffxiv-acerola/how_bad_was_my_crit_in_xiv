@@ -16,7 +16,13 @@ def _player(name: str, pid: int, job: str) -> dict:
     return {"name": name, "id": pid, "server": "S", "type": job}
 
 
-def _report(*, fight_overrides: dict | None = None, details: dict | None = None, fights: list | None = None) -> dict:
+def _report(
+    *,
+    fight_overrides: dict | None = None,
+    details: dict | None = None,
+    fights: list | None = None,
+    entries: list | None = None,
+) -> dict:
     """Build an EncounterInfo payload, overriding fight fields or player details."""
     fight = {
         "name": "Boss",
@@ -33,6 +39,7 @@ def _report(*, fight_overrides: dict | None = None, details: dict | None = None,
     return {
         "fights": [fight] if fights is None else fights,
         "playerDetails": {"data": {"playerDetails": details or {"tanks": [_player("A", 3, "Paladin")]}}},
+        "table": {"data": {"entries": entries if entries is not None else []}},
     }
 
 
@@ -44,6 +51,51 @@ def respond(monkeypatch):
         monkeypatch.setattr(encounters, "query_report", lambda *_a, **_k: payload)
 
     return _respond
+
+
+def test_limit_break_is_separate_from_playable_players(respond):
+    """Normalize the damage-table limit break actor without adding it to the roster."""
+    respond(_report(entries=[{"name": "A", "id": 3}, {"name": "Limit Break", "id": 99, "icon": "LimitBreak"}]))
+
+    encounter = encounters._query_encounter_info(URL, 7)
+
+    assert [player.player_id for player in encounter.players] == [3]
+    assert encounter.limit_break is not None
+    assert encounter.limit_break.player_id == 99
+
+
+def test_no_limit_break_damage_produces_no_actor(respond):
+    """Allow fights without a damage-table limit break actor."""
+    respond(_report(entries=[{"name": "A", "id": 3}]))
+
+    assert encounters._query_encounter_info(URL, 7).limit_break is None
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [[{"name": "Limit Break"}], [{"name": "Limit Break", "id": 99}, {"name": "Limit Break", "id": 100}]],
+    ids=["missing-id", "duplicate-actors"],
+)
+def test_invalid_limit_break_entries_are_typed_errors(respond, entries):
+    """Reject malformed or ambiguous limit break actor data."""
+    respond(_report(entries=entries))
+
+    with pytest.raises(FFLogsError) as error:
+        encounters._query_encounter_info(URL, 7)
+
+    assert error.value.category is FFLogsErrorCategory.UNEXPECTED_RESPONSE
+
+
+def test_missing_damage_table_is_an_unexpected_response(respond):
+    """Do not confuse a missing damage table with a fight without limit breaks."""
+    report = _report()
+    del report["table"]
+    respond(report)
+
+    with pytest.raises(FFLogsError) as error:
+        encounters._query_encounter_info(URL, 7)
+
+    assert error.value.category is FFLogsErrorCategory.UNEXPECTED_RESPONSE
 
 
 def test_combat_time_is_preferred_over_wall_clock_duration(respond):

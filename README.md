@@ -33,6 +33,10 @@ before starting v2. The deployment workflow still generates the legacy
 Initialize storage with `uv run python -m crit_app_v2.db.setup`, then run the
 application with `uv run python -m crit_app_v2.app`.
 
+Encounter loading records the FFLogs damage-table Limit Break actor separately
+from playable players, when present. Its legacy-compatible database row can be
+used by party analysis; fights without a damage Limit Break have no actor.
+
 Concurrent identical player analyses reuse one saved result. Their calculations
 may both complete, leaving unreferenced blob files for the unused result ID.
 Existing duplicate records remain accessible by their original links; reuse

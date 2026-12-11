@@ -11,6 +11,7 @@ from crit_app_v2.fflogs_encounters.models import (
     Encounter,
     EncounterPersonnel,
     EncounterUrl,
+    LimitBreakPersonnel,
 )
 
 
@@ -35,7 +36,7 @@ def _id_list_from_db(value: str | None) -> list[int] | None:
 
 
 def encounter_to_db_rows(encounter: Encounter) -> list[tuple[Any, ...]]:
-    """Map an encounter and its players to rows matching the encounter table.
+    """Map an encounter and its actors to rows matching the encounter table.
 
     Parameters
     ----------
@@ -45,11 +46,13 @@ def encounter_to_db_rows(encounter: Encounter) -> list[tuple[Any, ...]]:
     Returns
     -------
     list[tuple[Any, ...]]
-        One 13-column database row for each playable player. Limit Break is
-        intentionally omitted until party analysis persistence is implemented.
+        One 13-column database row per player and, when present, Limit Break.
     """
     report_id = encounter.encounter_url.report_id
     fight_id = encounter.fight_id_resolved
+    personnel: list[EncounterPersonnel | LimitBreakPersonnel] = list(encounter.players)
+    if encounter.limit_break is not None:
+        personnel.append(encounter.limit_break)
     return [
         (
             report_id,
@@ -61,12 +64,14 @@ def encounter_to_db_rows(encounter: Encounter) -> list[tuple[Any, ...]]:
             player.player_name,
             player.player_server,
             player.player_id,
-            _id_list_to_db(player.pet_ids),
+            _id_list_to_db(player.pet_ids)
+            if isinstance(player, EncounterPersonnel)
+            else None,
             _id_list_to_db(encounter.excluded_enemy_ids),
-            player.job.value,
-            player.role.value,
+            str(player.job),
+            str(player.role),
         )
-        for player in encounter.players
+        for player in personnel
     ]
 
 
@@ -133,12 +138,13 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
     Returns
     -------
     Encounter or None
-        The stored encounter and roster, or ``None`` if no player rows exist.
+        The stored encounter and roster, or ``None`` if no actor rows exist.
 
     Raises
     ------
     ValueError
-        If rows disagree about fight metadata or contain malformed ID lists.
+        If rows disagree about fight metadata, contain malformed ID lists, or
+        contain multiple limit break actors.
     pydantic.ValidationError
         If persisted values cannot form a valid encounter model.
     """
@@ -183,17 +189,27 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
     ):
         raise ValueError("Stored encounter rows disagree about fight metadata.")
 
-    personnel = [
-        EncounterPersonnel(
-            player_name=row["player_name"],
-            player_server=row["player_server"],
-            player_id=row["player_id"],
-            pet_ids=_id_list_from_db(row["pet_ids"]),
-            job=row["job"],
-            role=row["role"],
-        )
-        for row in rows
-    ]
+    personnel: list[EncounterPersonnel] = []
+    limit_break = None
+    for row in rows:
+        actor_data = {
+            "player_name": row["player_name"],
+            "player_server": row["player_server"],
+            "player_id": row["player_id"],
+            "pet_ids": _id_list_from_db(row["pet_ids"]),
+            "job": row["job"],
+            "role": row["role"],
+        }
+        if row["job"] == "LimitBreak" or row["role"] == "Limit Break":
+            if limit_break is not None:
+                raise ValueError(
+                    "Stored encounter contains multiple limit break actors."
+                )
+            if actor_data.pop("pet_ids"):
+                raise ValueError("Stored limit break actor cannot have pets.")
+            limit_break = LimitBreakPersonnel.model_validate(actor_data)
+        else:
+            personnel.append(EncounterPersonnel.model_validate(actor_data))
     encounter_url = EncounterUrl(
         build_url=AnyHttpUrl(
             f"https://www.fflogs.com/reports/{report_id}?fight={fight_id}"
@@ -208,7 +224,7 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
         kill_time=first_row["kill_time"],
         excluded_enemy_ids=_id_list_from_db(first_row["excluded_enemy_ids"]),
         players=personnel,
-        limit_break=None,
+        limit_break=limit_break,
     )
 
 
@@ -217,7 +233,7 @@ def get_player_analysis_job_records(
 ) -> list[dict[str, Any]]:
     """Retrieve stored player records for a fight.
 
-    Limit Break rows are not stored by the player-analysis workflow.
+    Limit Break rows are excluded from playable player records.
 
     Parameters
     ----------

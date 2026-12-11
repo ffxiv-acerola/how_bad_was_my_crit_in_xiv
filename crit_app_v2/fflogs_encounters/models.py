@@ -107,12 +107,21 @@ class FFLogsPlayerDetails(BaseModel):
     tanks: list[FFLogsPlayerDetail] | None = None
 
 
+class FFLogsLimitBreakEntry(BaseModel):
+    """Fields used from a damage-table limit break entry."""
+
+    id: int
+
+
 class FFLogsEncounterReport(BaseModel):
     """Report data selected by the EncounterInfo operation."""
 
     fights: list[FFLogsEncounterFight]
     player_details: FFLogsPlayerDetails = Field(
         validation_alias=AliasPath("playerDetails", "data", "playerDetails")
+    )
+    damage_entries: list[dict[str, object]] = Field(
+        validation_alias=AliasPath("table", "data", "entries")
     )
 
 
@@ -259,6 +268,16 @@ class EncounterPersonnel(BaseModel):
     role: Role
 
 
+class LimitBreakPersonnel(BaseModel):
+    """Non-playable FFLogs limit break actor, using legacy storage identifiers."""
+
+    player_name: Literal["Limit Break"] = "Limit Break"
+    player_server: None = None
+    player_id: int
+    job: Literal["LimitBreak"] = "LimitBreak"
+    role: Literal["Limit Break"] = "Limit Break"
+
+
 class Encounter(BaseModel):
     """Normalized FFLogs encounter data and its participant records."""
 
@@ -271,7 +290,7 @@ class Encounter(BaseModel):
     excluded_enemy_ids: list[int] | None
 
     players: list[EncounterPersonnel]
-    limit_break: EncounterPersonnel | None
+    limit_break: LimitBreakPersonnel | None
 
     def players_by_role(self) -> dict[Role, list[EncounterPersonnel]]:
         """Group players by role in a deterministic order.
