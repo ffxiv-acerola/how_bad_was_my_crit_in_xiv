@@ -27,11 +27,30 @@ def test_job_does_not_resolve_unknown_abbreviation():
         Job("UNKNOWN")
 
 
-@pytest.mark.migration
-def test_icon_glyph_matches_legacy_abbreviations():
-    """Icon glyphs match the legacy job-icon font abbreviations."""
-    from crit_app.job_data.roles import abbreviated_job_map
-    from crit_app_v2.game_data import JOB_SPECS
+def test_icon_glyphs_match_supported_font_classes():
+    """Keep each job's icon glyph aligned with the supported icon-font classes."""
+    expected_glyphs = {
+        Job.WHITE_MAGE: "whm",
+        Job.SCHOLAR: "sch",
+        Job.ASTROLOGIAN: "ast",
+        Job.SAGE: "sge",
+        Job.PALADIN: "pld",
+        Job.WARRIOR: "war",
+        Job.DARK_KNIGHT: "drk",
+        Job.GUNBREAKER: "gnb",
+        Job.DRAGOON: "drg",
+        Job.REAPER: "rpr",
+        Job.MONK: "mnk",
+        Job.SAMURAI: "sam",
+        Job.NINJA: "nin",
+        Job.VIPER: "vpr",
+        Job.BARD: "brd",
+        Job.MACHINIST: "mch",
+        Job.DANCER: "dnc",
+        Job.BLACK_MAGE: "blm",
+        Job.SUMMONER: "smn",
+        Job.RED_MAGE: "rdm",
+        Job.PICTOMANCER: "pct",
+    }
 
-    for spec in JOB_SPECS.values():
-        assert spec.icon_glyph == abbreviated_job_map[spec.fflogs_name]
+    assert {job: spec.icon_glyph for job, spec in JOB_SPECS.items()} == expected_glyphs
