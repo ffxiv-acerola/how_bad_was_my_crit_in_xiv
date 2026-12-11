@@ -8,7 +8,7 @@ from .models import (
     RoleBuildStatsModel,
     ValidatedRoleBuild,
 )
-from .xivgear_models import LoadedXivGearBuild
+from .xivgear_models import LoadedXivGearBuild, XivGearResponse
 
 __all__ = [
     "BuildProvider",
@@ -19,4 +19,5 @@ __all__ = [
     "LoadedXivGearBuild",
     "RoleBuildStatsModel",
     "ValidatedRoleBuild",
+    "XivGearResponse",
 ]

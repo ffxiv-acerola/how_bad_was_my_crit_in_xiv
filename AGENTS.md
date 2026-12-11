@@ -139,10 +139,10 @@ loaded set records preserve their indexes in the API response.
 
 Etro responses are validated with `EtroBuildResponse` at the provider boundary.
 The model validates fields used for processing and the required job/role stats
-while ignoring unrelated response fields and parameters. XIVGear processing
-currently transforms the raw API mapping; a typed response model and response
-validation have not yet been added. Do not assume the provider responses have
-equivalent validation coverage.
+while ignoring unrelated response fields and parameters. XIVGear responses are
+validated with `XivGearResponse`, which preserves separator positions and
+requires only fields used for each set's job and role. Both models
+ignore unrelated provider response fields.
 
 ### Draft form validation
 

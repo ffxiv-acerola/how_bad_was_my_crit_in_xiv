@@ -16,6 +16,7 @@ from .models import (
     LoadedXivGearBuild,
     RoleBuildStatsModel,
     ValidatedRoleBuild,
+    XivGearResponse,
 )
 
 __all__ = [
@@ -33,4 +34,5 @@ __all__ = [
     "ValidatedRoleBuild",
     "StatValidation",
     "validate_job_stats_form",
+    "XivGearResponse",
 ]

@@ -6,7 +6,9 @@ import pytest
 from pydantic import AnyHttpUrl
 
 from crit_app_v2.build_providers import BuildErrorCategory, BuildProviderError
+from crit_app_v2.build_providers.build_dispatch import load_job_build
 from crit_app_v2.build_providers.models import BuildProvider, BuildUrl
+from crit_app_v2.build_providers.models.xivgear_models import XivGearResponse, XivGearSet
 from crit_app_v2.build_providers.xivgear import (
     _gearset_index,
     _process_xiv_gear_set,
@@ -50,9 +52,9 @@ def xivgear_set(
     }
 
 
-def xivgear_response(*sets: dict[str, Any]) -> dict[str, Any]:
+def xivgear_response(*sets: dict[str, Any]) -> XivGearResponse:
     """Wrap set entries in the response structure used by the provider."""
-    return {"sets": list(sets)}
+    return XivGearResponse.model_validate({"sets": list(sets)})
 
 
 def test_gearset_index_defaults_single_response_to_zero():
@@ -105,7 +107,7 @@ def test_gearset_index_rejects_selection_of_separator():
 
 def test_process_xiv_gear_set_maps_job_role_stats_and_original_index():
     """Use job metadata to produce role-only stats from computedStats."""
-    role, loaded_set = _process_xiv_gear_set(xivgear_set(), response_index=3)
+    role, loaded_set = _process_xiv_gear_set(XivGearSet.model_validate(xivgear_set()), response_index=3)
 
     assert role is Role.HEALER
     assert loaded_set.response_index == 3
@@ -133,7 +135,7 @@ def test_process_xiv_gear_set_maps_job_role_stats_and_original_index():
 )
 def test_process_xiv_gear_set_uses_job_and_role_metadata(job, role, main_stat, speed_stat, weapon_damage, tenacity):
     """Select main, speed, weapon-damage, and Tenacity stats by role/job."""
-    actual_role, loaded_set = _process_xiv_gear_set(xivgear_set(job=job), 0)
+    actual_role, loaded_set = _process_xiv_gear_set(XivGearSet.model_validate(xivgear_set(job=job)), 0)
 
     assert actual_role is role
     assert loaded_set.build_stats.main_stat == main_stat
@@ -293,4 +295,52 @@ def test_non_xivgear_url_is_rejected_without_a_request(monkeypatch):
 def test_unknown_job_in_a_set_is_an_error():
     """Surface a set whose job is not a known job."""
     with pytest.raises(ValueError):
-        _process_xiv_gear_set(xivgear_set(job="XYZ"), 0)
+        XivGearSet.model_validate(xivgear_set(job="XYZ"))
+
+
+def test_invalid_api_response_is_normalized_at_dispatch_boundary(monkeypatch):
+    """Classify malformed XIVGear responses without exposing response details."""
+
+    class Response:
+        def raise_for_status(self):
+            """Represent a successful HTTP response."""
+
+        def json(self):
+            """Return malformed JSON data."""
+            return {"sets": [{"name": "private name", "computedStats": {}}]}
+
+    monkeypatch.setattr(
+        "crit_app_v2.build_providers.xivgear.requests.get",
+        lambda *_args, **_kwargs: Response(),
+    )
+
+    with pytest.raises(BuildProviderError) as error:
+        load_job_build(build_url())
+
+    assert error.value.category is BuildErrorCategory.UNEXPECTED_RESPONSE
+    assert error.value.provider is BuildProvider.XIV_GEAR
+    assert "private name" not in str(error.value)
+
+
+def test_api_response_is_validated_and_loaded_with_original_indexes(monkeypatch):
+    """Load real response-shaped data while keeping separator positions."""
+
+    class Response:
+        def raise_for_status(self):
+            """Represent a successful HTTP response."""
+
+        def json(self):
+            """Return a sheet with a separator and an unrelated field."""
+            return {"sets": [{"isSeparator": True}, xivgear_set()], "extra": None}
+
+    monkeypatch.setattr(
+        "crit_app_v2.build_providers.xivgear.requests.get",
+        lambda *_args, **_kwargs: Response(),
+    )
+    url = build_url("https://xivgear.app/?page=sl|11111111-1111-4111-8111-111111111111&selectedIndex=1")
+
+    loaded = load_job_build(url)
+
+    assert loaded.build_index == 1
+    assert loaded.sets[0].response_index == 1
+    assert loaded.sets[0].build_stats.main_stat == 4886

@@ -1,6 +1,5 @@
 """Fetch XIVGear build data and transform sets into role-level models."""
 
-from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
@@ -12,20 +11,15 @@ from crit_app_v2.build_providers.models import (
     BuildProvider,
     BuildUrl,
     LoadedXivGearBuild,
-    RoleBuildStatsModel,
 )
-from crit_app_v2.build_providers.models.xivgear_models import LoadedXivGearSet
-from crit_app_v2.game_data.jobs import JOB_SPECS, Job
-from crit_app_v2.game_data.roles import ROLE_SPECS, Role
-from crit_app_v2.game_data.stats import MAIN_STAT_SPEC, SPEED_STAT_SPEC
-
-_WEAPON_DAMAGE_STAT_BY_ROLE = {
-    Role.TANK: "wdPhys",
-    Role.HEALER: "wdMag",
-    Role.MELEE: "wdPhys",
-    Role.PHYSICAL_RANGED: "wdPhys",
-    Role.MAGICAL_RANGED: "wdMag",
-}
+from crit_app_v2.build_providers.models.xivgear_models import (
+    LoadedXivGearSet,
+    XivGearResponse,
+    XivGearSeparator,
+    XivGearSet,
+)
+from crit_app_v2.game_data.jobs import JOB_SPECS
+from crit_app_v2.game_data.roles import Role
 
 
 def _validate_recognized_xiv_gear_link(raw_url: AnyHttpUrl) -> None:
@@ -58,8 +52,8 @@ def _validate_recognized_xiv_gear_link(raw_url: AnyHttpUrl) -> None:
             ) from error
 
 
-def _query_xiv_gear_sets(raw_url: AnyHttpUrl) -> dict[str, Any]:
-    """Fetch full gearset data for a user-provided XIVGear URL.
+def _query_xiv_gear_sets(raw_url: AnyHttpUrl) -> XivGearResponse:
+    """Fetch and validate gearset data for a user-provided XIVGear URL.
 
     Parameters
     ----------
@@ -69,8 +63,15 @@ def _query_xiv_gear_sets(raw_url: AnyHttpUrl) -> dict[str, Any]:
 
     Returns
     -------
-    dict[str, Any]
-        Full response from the XIVGear ``fulldata`` endpoint.
+    XivGearResponse
+        Validated fields used from the XIVGear ``fulldata`` response.
+
+    Raises
+    ------
+    requests.RequestException
+        If the request fails or the response status is unsuccessful.
+    pydantic.ValidationError
+        If the response lacks valid fields required by the loader.
     """
     response = requests.get(
         "https://api.xivgear.app/fulldata",
@@ -82,10 +83,10 @@ def _query_xiv_gear_sets(raw_url: AnyHttpUrl) -> dict[str, Any]:
         timeout=30,
     )
     response.raise_for_status()
-    return response.json()
+    return XivGearResponse.model_validate(response.json())
 
 
-def _gearset_index(raw_url: AnyHttpUrl, response: dict[str, Any]) -> int | None:
+def _gearset_index(raw_url: AnyHttpUrl, response: XivGearResponse) -> int | None:
     """Resolve the selected set's index in the API response.
 
     A response containing one set represents a selected set, including when
@@ -110,9 +111,9 @@ def _gearset_index(raw_url: AnyHttpUrl, response: dict[str, Any]) -> int | None:
         If the selected index is malformed, out of range, or points to a
         separator rather than a gear set.
     """
-    sets = response["sets"]
+    sets = response.sets
     if len(sets) == 1:
-        if sets[0].get("isSeparator", False):
+        if sets[0].is_separator:
             raise BuildProviderError(
                 BuildErrorCategory.REJECTED, provider=BuildProvider.XIV_GEAR
             )
@@ -134,7 +135,7 @@ def _gearset_index(raw_url: AnyHttpUrl, response: dict[str, Any]) -> int | None:
         raise BuildProviderError(
             BuildErrorCategory.REJECTED, provider=BuildProvider.XIV_GEAR
         )
-    if sets[index].get("isSeparator", False):
+    if sets[index].is_separator:
         raise BuildProviderError(
             BuildErrorCategory.REJECTED, provider=BuildProvider.XIV_GEAR
         )
@@ -143,7 +144,7 @@ def _gearset_index(raw_url: AnyHttpUrl, response: dict[str, Any]) -> int | None:
 
 
 def _process_xiv_gear_set(
-    gear_set: dict[str, Any], response_index: int
+    gear_set: XivGearSet, response_index: int
 ) -> tuple[Role, LoadedXivGearSet]:
     """Normalize one non-separator set from the XIVGear response.
 
@@ -159,27 +160,13 @@ def _process_xiv_gear_set(
     tuple[Role, LoadedXivGearSet]
         The set's role and normalized name, stats, and response index.
     """
-    computed_stats = gear_set["computedStats"]
-    job = Job(computed_stats["job"])
-    job_spec = JOB_SPECS[job]
-    role = job_spec.role
-    role_spec = ROLE_SPECS[role]
-
-    tenacity = computed_stats["tenacity"] if role_spec.requires_tenacity else None
-    stats = RoleBuildStatsModel(
-        main_stat=computed_stats[MAIN_STAT_SPEC[job_spec.main_stat].xivgear_name],
-        determination=computed_stats["determination"],
-        speed_stat=computed_stats[SPEED_STAT_SPEC[role_spec.speed_stat].xivgear_name],
-        critical_hit=computed_stats["crit"],
-        direct_hit=computed_stats["dhit"],
-        weapon_damage=computed_stats[_WEAPON_DAMAGE_STAT_BY_ROLE[role]],
-        tenacity=tenacity,
-    )
+    computed_stats = gear_set.computed_stats
+    role = JOB_SPECS[computed_stats.job].role
 
     return role, LoadedXivGearSet(
         response_index=response_index,
-        build_name=gear_set["name"],
-        build_stats=stats,
+        build_name=gear_set.name,
+        build_stats=computed_stats.stats,
     )
 
 
@@ -207,6 +194,8 @@ def load_xiv_gear_build(build_url: BuildUrl) -> LoadedXivGearBuild:
         the sheet contains no usable sets or multiple roles.
     requests.HTTPError
         If the XIVGear API returns an unsuccessful HTTP status.
+    pydantic.ValidationError
+        If the API response lacks valid fields required by the loader.
     """
     if build_url.build_provider is not BuildProvider.XIV_GEAR:
         raise BuildProviderError(
@@ -219,8 +208,8 @@ def load_xiv_gear_build(build_url: BuildUrl) -> LoadedXivGearBuild:
     loaded_sets: list[LoadedXivGearSet] = []
     roles: set[Role] = set()
 
-    for response_index, gear_set in enumerate(response["sets"]):
-        if gear_set.get("isSeparator", False):
+    for response_index, gear_set in enumerate(response.sets):
+        if isinstance(gear_set, XivGearSeparator):
             continue
         role, loaded_set = _process_xiv_gear_set(gear_set, response_index)
         roles.add(role)
