@@ -174,8 +174,10 @@ def test_failed_distribution_write_preserves_retry_flag(saved_database: Path, mo
         raise OSError("disk full")
 
     monkeypatch.setattr(saved, "save_distribution_blob", fail_write)
-    with pytest.raises(OSError, match="disk full"):
+    with pytest.raises(saved.SavedPlayerAnalysisError) as failure:
         saved.load_saved_player_analysis("saved-id")
+    assert isinstance(failure.value.__cause__, OSError)
+    assert failure.value.logged
     record = load_player_analysis_record("saved-id")
     assert record is not None
     assert (record.redo_rotation_flag, record.redo_dps_pdf_flag) == (0, 1)
@@ -198,8 +200,10 @@ def test_failed_rotation_write_preserves_both_flags(saved_database: Path, monkey
     monkeypatch.setattr(
         saved, "rotation_analysis", lambda *_args, **_kwargs: pytest.fail("must not compute distribution")
     )
-    with pytest.raises(OSError, match="disk full"):
+    with pytest.raises(saved.SavedPlayerAnalysisError) as failure:
         saved.load_saved_player_analysis("saved-id")
+    assert isinstance(failure.value.__cause__, OSError)
+    assert failure.value.logged
     record = load_player_analysis_record("saved-id")
     assert record is not None
     assert (record.redo_rotation_flag, record.redo_dps_pdf_flag) == (1, 1)
@@ -261,8 +265,10 @@ def test_recompute_failure_writes_an_error_row_and_reraises(saved_database: Path
 
     monkeypatch.setattr(saved, "build_rotation_table", fail)
 
-    with pytest.raises(RuntimeError, match="fflogs exploded"):
+    with pytest.raises(saved.SavedPlayerAnalysisError) as failure:
         saved.load_saved_player_analysis("saved-id")
+    assert failure.value.logged
+    assert str(failure.value.__cause__) == "fflogs exploded"
 
     with connection.get_connection() as db:
         rows = db.execute("SELECT player_id, error_message FROM error_player_analysis").fetchall()
@@ -282,7 +288,9 @@ def test_failure_to_log_does_not_mask_the_original_error(saved_database: Path, m
     monkeypatch.setattr(saved, "build_rotation_table", fail)
     monkeypatch.setattr(saved, "insert_error_player_analysis", fail_logging)
 
-    with pytest.raises(RuntimeError, match="fflogs exploded"):
+    with pytest.raises(saved.SavedPlayerAnalysisError) as failure:
         saved.load_saved_player_analysis("saved-id")
+    assert not failure.value.logged
+    assert str(failure.value.__cause__) == "fflogs exploded"
     assert "fflogs exploded" in caplog.text
     assert "db locked" in caplog.text

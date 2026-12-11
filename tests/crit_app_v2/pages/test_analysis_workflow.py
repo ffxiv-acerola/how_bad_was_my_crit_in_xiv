@@ -12,6 +12,7 @@ from pydantic import AnyHttpUrl
 from crit_app_v2.analysis.saved_player_analysis import (
     SavedEncounterSelection,
     SavedJobBuild,
+    SavedPlayerAnalysisError,
 )
 from crit_app_v2.analysis_history import history_from_storage
 from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
@@ -320,9 +321,26 @@ def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch, caplo
         raise OSError("missing blob")
 
     monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", fail)
-    assert "missing blob" in str(layout("broken").to_plotly_json())
+    assert "missing blob" not in str(layout("broken").to_plotly_json())
     assert "missing blob" in caplog.text
     assert "broken" in caplog.text
+
+
+@pytest.mark.parametrize("logged", [True, False], ids=["logged", "logging-failed"])
+def test_saved_page_reports_analysis_failure_accurately(monkeypatch, logged) -> None:
+    """Only claim the analysis failure was recorded when logging succeeded."""
+
+    def fail(_):
+        raise SavedPlayerAnalysisError(logged=logged) from RuntimeError("private detail")
+
+    monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", fail)
+    alert = layout("broken").children
+    expected = (
+        "There was an issue performing the analysis. This issue has been logged and will be addressed."
+        if logged
+        else "There was an issue performing the analysis. We couldn't log the issue; please try again later."
+    )
+    assert alert.children == expected
 
 
 def test_result_interpretation_opens_on_click() -> None:

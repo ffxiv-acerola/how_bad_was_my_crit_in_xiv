@@ -226,13 +226,17 @@ def test_rotation_failure_is_logged_and_reported(monkeypatch, new_analysis):
     monkeypatch.setattr(analysis, "build_rotation_table", fail)
     monkeypatch.setattr(analysis, "insert_error_player_analysis", logged.append)
 
-    assert _submit() == (dash.no_update, "Player analysis failed: fflogs exploded", dash.no_update)
+    assert _submit() == (
+        dash.no_update,
+        "There was an issue performing the analysis. This issue has been logged and will be addressed.",
+        dash.no_update,
+    )
     assert len(logged) == 1
     assert (logged[0].player_id, logged[0].error_message, logged[0].job) == (12, "fflogs exploded", "Warrior")
 
 
-def test_error_logging_failure_does_not_hide_the_original_error(monkeypatch, new_analysis, caplog):
-    """Report both errors when the failure cannot be logged."""
+def test_error_logging_failure_does_not_claim_it_was_logged(monkeypatch, new_analysis, caplog):
+    """Report a logging failure without exposing the internal errors."""
 
     def fail(_prepared):
         raise RuntimeError("fflogs exploded")
@@ -245,7 +249,7 @@ def test_error_logging_failure_does_not_hide_the_original_error(monkeypatch, new
 
     assert _submit() == (
         dash.no_update,
-        "Player analysis failed: fflogs exploded. Error logging failed: db locked",
+        "There was an issue performing the analysis. We couldn't log the issue; please try again later.",
         dash.no_update,
     )
     assert "fflogs exploded" in caplog.text

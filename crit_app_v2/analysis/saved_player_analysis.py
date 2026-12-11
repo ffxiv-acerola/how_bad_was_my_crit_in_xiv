@@ -38,6 +38,17 @@ from crit_app_v2.game_data.encounters import get_encounter_spec
 logger = logging.getLogger(__name__)
 
 
+class SavedPlayerAnalysisError(Exception):
+    """A saved analysis failed, with the error-recording outcome."""
+
+    logged: bool
+
+    def __init__(self, *, logged: bool) -> None:
+        """Store whether the failure was recorded."""
+        super().__init__("Unable to load saved player analysis.")
+        self.logged = logged
+
+
 @dataclass(frozen=True)
 class SavedJobBuild:
     """Role build and reconstructed provider URL shown for a saved analysis."""
@@ -123,8 +134,8 @@ def prepare_saved_player_analysis(
 
 def _log_recompute_error(
     record: PlayerAnalysisRecord, prepared: PreparedPlayerAnalysis, error: Exception
-) -> None:
-    """Record a recomputation failure without obscuring the original error."""
+) -> bool:
+    """Record a recomputation failure and report whether recording succeeded."""
     try:
         insert_error_player_analysis(
             PlayerAnalysisErrorRecord(
@@ -156,6 +167,8 @@ def _log_recompute_error(
         )
     except Exception:
         logger.exception("Unable to record saved analysis recomputation failure")
+        return False
+    return True
 
 
 def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
@@ -169,6 +182,11 @@ def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
     -------
     SavedPlayerAnalysis or None
         The loaded result, or ``None`` for an unknown analysis ID.
+
+    Raises
+    ------
+    SavedPlayerAnalysisError
+        If loading or recomputing a result blob fails.
     """
     record = load_player_analysis_record(analysis_id)
     if record is None:
@@ -197,8 +215,8 @@ def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
         else:
             distribution = load_distribution_blob(analysis_id)
     except Exception as error:
-        _log_recompute_error(record, prepared, error)
-        raise
+        logged = _log_recompute_error(record, prepared, error)
+        raise SavedPlayerAnalysisError(logged=logged) from error
     return SavedPlayerAnalysis(
         job_build=SavedJobBuild(
             role_build=prepared.stats.build,

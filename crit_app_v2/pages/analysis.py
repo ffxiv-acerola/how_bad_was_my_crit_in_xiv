@@ -27,6 +27,7 @@ from crit_app_v2.analysis.rotation_table import (
     build_rotation_table,
 )
 from crit_app_v2.analysis.saved_player_analysis import (
+    SavedPlayerAnalysisError,
     load_saved_player_analysis,
 )
 from crit_app_v2.analysis_history import (
@@ -110,6 +111,15 @@ dash.register_page(
 
 logger = logging.getLogger(__name__)
 
+_ANALYSIS_ERROR_LOGGED = (
+    "There was an issue performing the analysis. "
+    "This issue has been logged and will be addressed."
+)
+_ANALYSIS_ERROR_NOT_LOGGED = (
+    "There was an issue performing the analysis. "
+    "We couldn't log the issue; please try again later."
+)
+
 
 def layout(analysis_id: str | None = None, **_kwargs: object):
     """Render a new analysis form or load a previously saved analysis."""
@@ -118,9 +128,19 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
             saved = load_saved_player_analysis(analysis_id)
         except Exception as error:
             logger.exception("Unable to load player analysis %s", analysis_id)
+            if isinstance(error, SavedPlayerAnalysisError):
+                message = (
+                    _ANALYSIS_ERROR_LOGGED
+                    if error.logged
+                    else _ANALYSIS_ERROR_NOT_LOGGED
+                )
+            else:
+                message = (
+                    "There was an issue loading this analysis. Please try again later."
+                )
             return dmc.Container(
                 dmc.Alert(
-                    f"Unable to load player analysis: {error}",
+                    message,
                     color="red",
                     title="Analysis unavailable",
                 ),
@@ -870,14 +890,14 @@ def analyze_and_register_rotation(
         )
         try:
             insert_error_player_analysis(error_record)
-        except Exception as logging_error:
+        except Exception:
             logger.exception("Unable to record player analysis failure")
             return (
                 no_update,
-                f"Player analysis failed: {error}. Error logging failed: {logging_error}",
+                _ANALYSIS_ERROR_NOT_LOGGED,
                 no_update,
             )
-        return no_update, f"Player analysis failed: {error}", no_update
+        return no_update, _ANALYSIS_ERROR_LOGGED, no_update
 
     history = history_to_storage(
         history_from_storage(analysis_history).upsert(history_record)
