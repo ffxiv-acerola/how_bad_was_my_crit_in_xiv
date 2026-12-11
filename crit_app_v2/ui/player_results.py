@@ -45,7 +45,7 @@ def rotation_percentile_text(percentile: float) -> str:
     return "Personally blessed by Yoshi-P himself."
 
 
-def _observed_rotation_result(
+def observed_rotation_result(
     rotation: RotationTableResult, distribution: PlayerDpsDistribution
 ) -> tuple[float, float]:
     """Return filtered observed DPS and its percentile as a fraction."""
@@ -56,11 +56,20 @@ def _observed_rotation_result(
     return dps, percentile / 100
 
 
+def saved_rotation_percentile(saved: SavedPlayerAnalysis) -> float | None:
+    """Return a saved rotation's percentile, or ``None`` if it cannot be computed."""
+    try:
+        return observed_rotation_result(saved.rotation, saved.distribution)[1]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        logger.exception("Unable to calculate saved rotation result")
+        return None
+
+
 def _rotation_results(saved: SavedPlayerAnalysis):
     """Render the saved rotation plot and percentile table or a safe error."""
     try:
         distribution = saved.distribution
-        dps, percentile = _observed_rotation_result(saved.rotation, distribution)
+        dps, percentile = observed_rotation_result(saved.rotation, distribution)
         return dmc.Stack(
             [
                 dcc.Graph(
@@ -112,6 +121,26 @@ def _action_results(saved: SavedPlayerAnalysis):
         )
 
 
+def player_result_tabs(saved: SavedPlayerAnalysis) -> dmc.Tabs:
+    """Render the saved rotation and action result tabs."""
+    return dmc.Tabs(
+        [
+            dmc.TabsList(
+                [
+                    dmc.TabsTab("Rotation", value="rotation"),
+                    dmc.TabsTab("Actions", value="actions"),
+                ]
+            ),
+            dmc.TabsPanel(_rotation_results(saved), value="rotation", pt="md"),
+            dmc.TabsPanel(_action_results(saved), value="actions", pt="md"),
+        ],
+        id="player-results-tabs",
+        value="rotation",
+        keepMounted=False,
+        style={"minHeight": "100vh"},
+    )
+
+
 def player_result_summary(
     player_name: str,
     percentile: float | None,
@@ -127,6 +156,7 @@ def player_result_summary(
         result_text = dmc.Alert(
             "Unable to display the result percentile for this analysis.", color="red"
         )
+        breakdown_text = None
     else:
         result_text = dmc.Stack(
             [
@@ -223,7 +253,7 @@ def player_result_summary(
                 href=xivanalysis_url,
                 target="_blank",
             ),
-            breakdown_text,
+            *([breakdown_text] if breakdown_text is not None else []),
         ]
     )
 

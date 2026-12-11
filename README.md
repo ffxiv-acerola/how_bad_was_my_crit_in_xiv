@@ -45,7 +45,7 @@ chooses the matching record with the lowest analysis ID.
 #### Legacy player-analysis cleanup
 
 The standalone SQL script
-[`clean_legacy_analyses.sql`](crit_app_v2/db/maintenance/clean_legacy_analyses.sql)
+[`clean_legacy_analyses.sql`](migration/clean_legacy_analyses.sql)
 **deletes** player reports with stats outside the current v2 ranges, dependent
 access and creation history. It preserves party reports (which may retain
 references to deleted player analyses), encounter rosters, error records, and
@@ -53,12 +53,19 @@ blob files. It also repairs Limit Break kill times
 when all playable players in a fight agree; ambiguous fights are printed as
 warnings and left unchanged. The script prints affected counts and analysis IDs.
 
+The one-time migration checks are intentionally excluded from normal pytest
+discovery. Run them explicitly before applying the cleanup:
+
+```sh
+uv run pytest -q migration/legacy_cleanup_checks.py
+```
+
 Stop application writers and back up the database first. For example, with
 SQLite installed and `data/reports.db` as the intended database:
 
 ```sh
 sqlite3 data/reports.db ".backup 'data/reports-before-legacy-cleanup.db'"
-sqlite3 -bail data/reports.db < crit_app_v2/db/maintenance/clean_legacy_analyses.sql
+sqlite3 -bail data/reports.db < migration/clean_legacy_analyses.sql
 ```
 
 The cleanup runs in one transaction. Review the warnings and retain the backup;

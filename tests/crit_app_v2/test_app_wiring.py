@@ -30,15 +30,20 @@ def test_pages_folder_is_the_v2_package():
     assert "/analysis" in {page["path"] for page in dash.page_registry.values()}
 
 
-def test_root_redirects_to_analysis():
-    """The root path redirects to the analysis page."""
-    assert app_module.redirect_to_analysis("/") == "/analysis"
+@pytest.mark.parametrize(
+    ("source", "destination"),
+    [("/", "/analysis"), ("/history", "/analysis_history")],
+    ids=["root", "legacy-history"],
+)
+def test_legacy_paths_redirect_to_v2(source, destination):
+    """Redirect legacy entry points to their current v2 routes."""
+    assert app_module.redirect_legacy_paths(source) == destination
 
 
 def test_other_paths_are_not_redirected():
     """Paths other than the root are left alone."""
     with pytest.raises(PreventUpdate):
-        app_module.redirect_to_analysis("/analysis")
+        app_module.redirect_legacy_paths("/analysis")
 
 
 def test_every_callback_id_exists_in_the_rendered_layout(app_database):

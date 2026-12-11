@@ -93,10 +93,10 @@ from crit_app_v2.ui.metas import (
     analysis_page_title,
 )
 from crit_app_v2.ui.player_results import (
-    _action_results,
-    _observed_rotation_result,
-    _rotation_results,
+    observed_rotation_result,
     player_result_summary,
+    player_result_tabs,
+    saved_rotation_percentile,
 )
 
 dash.register_page(
@@ -165,13 +165,7 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
         encounter_selection = saved.encounter_selection
         encounter = encounter_selection.encounter
         player = encounter_selection.player
-        try:
-            _, result_percentile = _observed_rotation_result(
-                saved.rotation, saved.distribution
-            )
-        except (AttributeError, KeyError, TypeError, ValueError):
-            logger.exception("Unable to calculate saved rotation result")
-            result_percentile = None
+        result_percentile = saved_rotation_percentile(saved)
         update_access_table(
             PlayerAnalysisAccess(
                 analysis_id=analysis_id, access_datetime=datetime.datetime.now()
@@ -211,33 +205,7 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
                                         f"{encounter.fight_id_resolved}/{player.player_id}"
                                     ),
                                 ),
-                                dmc.Tabs(
-                                    [
-                                        dmc.TabsList(
-                                            [
-                                                dmc.TabsTab(
-                                                    "Rotation", value="rotation"
-                                                ),
-                                                dmc.TabsTab("Actions", value="actions"),
-                                            ]
-                                        ),
-                                        dmc.TabsPanel(
-                                            _rotation_results(saved),
-                                            value="rotation",
-                                            pt="md",
-                                        ),
-                                        dmc.TabsPanel(
-                                            _action_results(saved),
-                                            value="actions",
-                                            pt="md",
-                                        ),
-                                    ],
-                                    id="player-results-tabs",
-                                    value="rotation",
-                                    keepMounted=False,
-                                    # Keep short panels from shrinking the page on tab changes.
-                                    style={"minHeight": "100vh"},
-                                ),
+                                player_result_tabs(saved),
                             ]
                         ),
                         withBorder=True,
@@ -808,7 +776,7 @@ def analyze_and_register_rotation(
         distribution = PlayerDpsDistribution.from_job_analysis(
             job_result, rotation.fight_dps_time
         )
-        _, percentile = _observed_rotation_result(rotation, distribution)
+        _, percentile = observed_rotation_result(rotation, distribution)
 
         analysis_id = str(uuid4())
         analysis_datetime = datetime.datetime.now()

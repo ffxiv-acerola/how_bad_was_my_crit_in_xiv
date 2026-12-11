@@ -5,10 +5,22 @@ from pathlib import Path
 
 import pytest
 
+from crit_app_v2.db import connection
 from crit_app_v2.db.player_analysis import PlayerAnalysisRecord, update_report_table
+from crit_app_v2.db.schema import create_tables
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
 
-SCRIPT = Path("crit_app_v2/db/maintenance/clean_legacy_analyses.sql")
+SCRIPT = Path(__file__).with_name("clean_legacy_analyses.sql")
+
+
+@pytest.fixture
+def app_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Create the production schema in an isolated temporary database."""
+    database_path = tmp_path / "test.db"
+    monkeypatch.setattr(connection, "DB_URI", database_path)
+    with sqlite3.connect(database_path) as db:
+        create_tables(db)
+    return database_path
 
 
 def _report(analysis_id: str, **overrides: object) -> PlayerAnalysisRecord:

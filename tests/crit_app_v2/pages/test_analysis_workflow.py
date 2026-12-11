@@ -302,7 +302,7 @@ def test_saved_page_keeps_actions_when_rotation_results_fail(monkeypatch, result
     def fail(*_args):
         raise ValueError("private rotation detail")
 
-    monkeypatch.setattr("crit_app_v2.pages.analysis.make_rotation_pdf_figure", fail)
+    monkeypatch.setattr("crit_app_v2.ui.player_results.make_rotation_pdf_figure", fail)
     page = layout("saved-id")
 
     assert _find_component(page, "action-dps-graph") is not None
@@ -310,6 +310,24 @@ def test_saved_page_keeps_actions_when_rotation_results_fail(monkeypatch, result
     assert alert is not None
     assert "private rotation detail" not in str(alert.children)
     assert "private rotation detail" in caplog.text
+
+
+def test_saved_page_handles_unavailable_percentile(monkeypatch, results_data, caplog) -> None:
+    """Keep the saved page usable when its observed rotation percentile fails."""
+    saved = _saved_analysis(results_data)
+    monkeypatch.setattr("crit_app_v2.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app_v2.pages.analysis.update_access_table", lambda _: None)
+
+    def fail(*_args):
+        raise ValueError("private percentile detail")
+
+    monkeypatch.setattr("crit_app_v2.ui.player_results.observed_rotation_result", fail)
+    page = layout("saved-id")
+
+    assert _find_component(page, "action-dps-graph") is not None
+    assert _find_component(page, "rotation-results-error") is not None
+    assert "Unable to display the result percentile" in str(page.to_plotly_json())
+    assert "private percentile detail" in caplog.text
 
 
 def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch, caplog) -> None:

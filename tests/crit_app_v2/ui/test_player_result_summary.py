@@ -2,7 +2,24 @@
 
 import pytest
 
-from crit_app_v2.ui.player_results import rotation_percentile_text
+from crit_app_v2.ui.player_results import (
+    player_result_summary,
+    rotation_percentile_text,
+)
+
+
+def test_missing_percentile_renders_an_unavailable_result() -> None:
+    """Render the unavailable state when a saved result has no percentile."""
+    summary = player_result_summary(
+        player_name="Player",
+        percentile=None,
+        analysis_id="analysis-id",
+        xivanalysis_url="https://xivanalysis.com/",
+    )
+
+    rendered = str(summary.to_plotly_json())
+    assert "Unable to display the result percentile" in rendered
+    assert "Your DPS corresponded" not in rendered
 
 
 @pytest.mark.parametrize(
