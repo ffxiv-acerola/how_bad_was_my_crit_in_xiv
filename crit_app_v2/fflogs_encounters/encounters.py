@@ -180,17 +180,28 @@ def _query_encounter_info(
                 )
             )
 
-    return Encounter(
-        encounter_url=encounter_url,
-        fight_id_resolved=resolved_fight_id,
-        encounter_id=encounter.encounter_id,
-        encounter_name=encounter.name,
-        last_phase_index=encounter.last_phase,
-        kill_time=kill_time,
-        excluded_enemy_ids=excluded_enemy_ids,
-        players=personnel_list,
-        limit_break=limit_break,
-    )
+    try:
+        return Encounter(
+            encounter_url=encounter_url,
+            fight_id_resolved=resolved_fight_id,
+            encounter_id=encounter.encounter_id,
+            encounter_name=encounter.name,
+            last_phase_index=encounter.last_phase,
+            kill_time=kill_time,
+            excluded_enemy_ids=excluded_enemy_ids,
+            players=personnel_list,
+            limit_break=limit_break,
+        )
+    except ValidationError as error:
+        category = (
+            FFLogsErrorCategory.TOO_MANY_PLAYERS
+            if any(item["type"] == "too_many_players" for item in error.errors())
+            else FFLogsErrorCategory.UNEXPECTED_RESPONSE
+        )
+        raise FFLogsError(
+            category,
+            detail=str(error),
+        ) from error
 
 
 def fetch_encounter(raw_url: str) -> Encounter:

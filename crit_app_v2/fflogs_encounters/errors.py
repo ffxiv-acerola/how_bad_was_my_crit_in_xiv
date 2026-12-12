@@ -8,9 +8,11 @@ class FFLogsErrorCategory(StrEnum):
 
     INVALID_URL = "invalid_url"
     REPORT_UNAVAILABLE = "report_unavailable"
+    REPORT_ARCHIVED = "report_archived"
     NO_FIGHTS = "no_fights"
     REQUEST_REJECTED = "request_rejected"
     FFLOGS_UNAVAILABLE = "fflogs_unavailable"
+    TOO_MANY_PLAYERS = "too_many_players"
     UNEXPECTED_RESPONSE = "unexpected_response"
     QUERY_FAILED = "query_failed"
 

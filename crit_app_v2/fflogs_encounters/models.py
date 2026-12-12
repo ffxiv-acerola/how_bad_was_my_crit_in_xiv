@@ -11,8 +11,10 @@ from pydantic import (
     ConfigDict,
     Field,
     computed_field,
+    field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from crit_app_v2.game_data import Job, Role
 
@@ -291,6 +293,19 @@ class Encounter(BaseModel):
 
     players: list[EncounterPersonnel]
     limit_break: LimitBreakPersonnel | None
+
+    @field_validator("players")
+    @classmethod
+    def validate_player_count(
+        cls, players: list[EncounterPersonnel]
+    ) -> list[EncounterPersonnel]:
+        """Reject rosters containing more than eight playable characters."""
+        if len(players) > 8:
+            raise PydanticCustomError(
+                "too_many_players",
+                "An encounter can have at most 8 playable characters.",
+            )
+        return players
 
     def players_by_role(self) -> dict[Role, list[EncounterPersonnel]]:
         """Group players by role in a deterministic order.

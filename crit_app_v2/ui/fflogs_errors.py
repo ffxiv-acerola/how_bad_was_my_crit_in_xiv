@@ -34,6 +34,12 @@ def fflogs_error_message(error: FFLogsError) -> str:
     if error.category is FFLogsErrorCategory.NO_FIGHTS:
         return "No fights were found in this FFLogs report."
 
+    if error.category is FFLogsErrorCategory.TOO_MANY_PLAYERS:
+        return (
+            "FFLogs returned more than 8 playable characters for this fight. "
+            "The report may contain duplicate player records and cannot be analyzed."
+        )
+
     if error.category is FFLogsErrorCategory.REQUEST_REJECTED:
         return "FFLogs rejected the request. Check the report link and try again."
 

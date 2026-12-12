@@ -1,7 +1,7 @@
 """Tests for validated FFLogs encounter response models."""
 
 import pytest
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, ValidationError
 
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
@@ -123,3 +123,34 @@ def test_players_by_role_orders_roles_and_ids():
     assert list(grouped) == list(Role)
     assert [p.player_id for p in grouped[Role.TANK]] == [2, 9]
     assert grouped[Role.MELEE] == []
+
+
+@pytest.mark.parametrize("count", [8, 9], ids=["eight-accepted", "nine-rejected"])
+def test_encounter_limits_playable_characters(count):
+    """Accept at most eight playable actors, excluding the Limit Break actor."""
+    data = {
+        "encounter_url": {"build_url": "https://www.fflogs.com/reports/GpW6qnBmTML1zZC4?fight=37"},
+        "fight_id_resolved": 37,
+        "encounter_id": 98,
+        "encounter_name": "Boss",
+        "last_phase_index": 0,
+        "kill_time": 65.5,
+        "excluded_enemy_ids": [],
+        "players": [
+            {
+                "player_name": f"P{i}",
+                "player_server": "S",
+                "player_id": i,
+                "pet_ids": [],
+                "job": "Paladin",
+                "role": "Tank",
+            }
+            for i in range(count)
+        ],
+        "limit_break": {"player_id": 99},
+    }
+    if count == 9:
+        with pytest.raises(ValidationError, match="at most 8 playable"):
+            Encounter.model_validate(data)
+    else:
+        assert len(Encounter.model_validate(data).players) == 8

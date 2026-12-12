@@ -38,6 +38,57 @@ def _log_rows(db: sqlite3.Connection, operation: str, query: str) -> None:
     logger.info("PENDING %s count=%d", operation, count)
 
 
+def _remove_duplicate_robin(db: sqlite3.Connection) -> None:
+    """Remove the reviewed extra actor from Robin's legacy encounter roster."""
+    db.execute("""CREATE TEMP TABLE migration_preserved_robin AS
+        SELECT * FROM encounter WHERE report_id = '8qt9QmFYT7BwzHPD'
+        AND fight_id = 61 AND player_id = 1612""")
+    row = db.execute("""SELECT player_name, player_server, job, role, pet_ids FROM encounter
+        WHERE report_id = '8qt9QmFYT7BwzHPD' AND fight_id = 61 AND player_id = 21""").fetchone()
+    if row is None:
+        return
+    counterpart = db.execute(
+        """SELECT player_name, player_server, job, role FROM migration_preserved_robin"""
+    ).fetchone()
+    if (
+        row != ("Robin Zeyeh'zi", "Behemoth", "Viper", "Melee", None)
+        or counterpart != row[:4]
+    ):
+        raise MigrationVerificationError(
+            "Robin duplicate does not match the reviewed roster"
+        )
+    if db.execute(
+        """SELECT 1 FROM report WHERE report_id = '8qt9QmFYT7BwzHPD'
+        AND fight_id = 61 AND player_name = ? LIMIT 1""",
+        (row[0],),
+    ).fetchone():
+        raise MigrationVerificationError(
+            "Robin duplicate has a saved analysis requiring review"
+        )
+    _log_rows(
+        db,
+        "delete_duplicate_actor",
+        """SELECT * FROM encounter
+        WHERE report_id = '8qt9QmFYT7BwzHPD' AND fight_id = 61 AND player_id = 21""",
+    )
+    db.execute(
+        "DELETE FROM encounter WHERE report_id = ? AND fight_id = ? AND player_id = ?",
+        ("8qt9QmFYT7BwzHPD", 61, 21),
+    )
+
+
+def _verify_duplicate_robin(db: sqlite3.Connection) -> None:
+    """Verify the extra actor is gone and the retained roster row is unchanged."""
+    if db.execute(
+        "SELECT 1 FROM encounter WHERE report_id = ? AND fight_id = ? AND player_id = ?",
+        ("8qt9QmFYT7BwzHPD", 61, 21),
+    ).fetchone():
+        raise MigrationVerificationError("Robin duplicate actor was not removed")
+    if db.execute("""SELECT * FROM migration_preserved_robin EXCEPT SELECT * FROM encounter
+        WHERE report_id = '8qt9QmFYT7BwzHPD' AND fight_id = 61 AND player_id = 1612""").fetchone():
+        raise MigrationVerificationError("Robin retained actor changed during cleanup")
+
+
 def _delete_invalid_analyses(db: sqlite3.Connection) -> None:
     """Delete invalid player analyses and party analyses that reference them."""
     columns = {
@@ -350,6 +401,7 @@ def migrate(db: sqlite3.Connection) -> None:
         ],
         ...,
     ] = (
+        (_remove_duplicate_robin, _verify_duplicate_robin),
         (_delete_invalid_analyses, _verify_invalid_analyses),
         (_repair_limit_break_times, _verify_limit_break_times),
         (_migrate_player_ids, _verify_player_ids),
@@ -368,6 +420,7 @@ def migrate(db: sqlite3.Connection) -> None:
             verify(db)
             logger.info("Verified migration step %s (pending commit)", perform.__name__)
         for table in (
+            "migration_preserved_robin",
             "migration_invalid_players",
             "migration_invalid_parties",
             "migration_lb_times",

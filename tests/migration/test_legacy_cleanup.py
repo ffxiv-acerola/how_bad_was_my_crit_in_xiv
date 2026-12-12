@@ -77,6 +77,60 @@ def _run_cleanup(path: Path) -> None:
         migrate(db)
 
 
+def _seed_split_robin(database):
+    """Insert the two known Viper roster entries for the affected fight."""
+    with sqlite3.connect(database) as db:
+        db.executemany(
+            "INSERT INTO encounter VALUES (?, 61, 93, 0, 'Boss', 100, ?, 'Behemoth', ?, NULL, NULL, 'Viper', 'Melee')",
+            [("8qt9QmFYT7BwzHPD", "Robin Zeyeh'zi", player_id) for player_id in (21, 1612)],
+        )
+
+
+def test_migration_removes_only_known_duplicate_robin(app_database, caplog):
+    """Remove Robin actor 21 while preserving actor 1612 and other rows."""
+    _seed_split_robin(app_database)
+    with caplog.at_level(logging.INFO, logger="migration.clean_legacy_analyses"):
+        _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT player_id FROM encounter ORDER BY player_id").fetchall() == [(1612,)]
+    assert "PENDING delete_duplicate_actor" in caplog.text
+    assert "'player_id': 21" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["missing-counterpart", "mismatched-actor", "saved-analysis", "ignored-delete"],
+    ids=["missing-counterpart", "mismatched-actor", "saved-analysis", "ignored-delete"],
+)
+def test_migration_aborts_unsafe_robin_cleanup(app_database, case):
+    """Roll back when the reviewed actor identity or deletion cannot be verified."""
+    _seed_split_robin(app_database)
+    if case == "saved-analysis":
+        update_report_table(
+            _report(
+                "robin",
+                report_id="8qt9QmFYT7BwzHPD",
+                fight_id=61,
+                player_name="Robin Zeyeh'zi",
+                job="Viper",
+                secondary_stat_pre_bonus=None,
+            )
+        )
+    with sqlite3.connect(app_database) as db:
+        if case == "missing-counterpart":
+            db.execute("DELETE FROM encounter WHERE player_id = 1612")
+        elif case == "mismatched-actor":
+            db.execute("UPDATE encounter SET player_name = 'Other' WHERE player_id = 21")
+        elif case == "ignored-delete":
+            db.execute(
+                "CREATE TRIGGER keep_robin BEFORE DELETE ON encounter WHEN old.player_id=21 BEGIN SELECT RAISE(IGNORE); END"
+            )
+    with pytest.raises(MigrationVerificationError, match="Robin"):
+        _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT count(*) FROM encounter WHERE player_id=21").fetchone()[0] == 1
+
+
 def test_migration_resolves_unique_and_manual_cold_brew_players(app_database, caplog):
     """Map unique names and use the reviewed IDs for both Cold Brew jobs."""
     update_report_table(_report("valid"))

@@ -71,6 +71,14 @@ def test_no_limit_break_damage_produces_no_actor(respond):
     assert encounters._query_encounter_info(URL, 7).limit_break is None
 
 
+def test_oversized_roster_is_a_typed_fflogs_error(respond):
+    """Reject an oversized roster through the FFLogs error boundary."""
+    respond(_report(details={"tanks": [_player(f"P{i}", i, "Paladin") for i in range(9)]}))
+    with pytest.raises(FFLogsError) as error:
+        encounters._query_encounter_info(URL, 7)
+    assert error.value.category is FFLogsErrorCategory.TOO_MANY_PLAYERS
+
+
 @pytest.mark.parametrize(
     "entries",
     [[{"name": "Limit Break"}], [{"name": "Limit Break", "id": 99}, {"name": "Limit Break", "id": 100}]],
