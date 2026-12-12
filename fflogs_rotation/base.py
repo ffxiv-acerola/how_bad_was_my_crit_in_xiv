@@ -7,7 +7,7 @@ import requests
 # from fflogs_rotation.rotation import FFLogsClient
 
 
-url = "https://www.fflogs.com/api/v2/client"
+url = "https://www.fflogs.com/api/v2/user"
 
 
 # This is a fun little function which allows an arbitrary
@@ -21,7 +21,7 @@ def disjunction(*conditions):
 class FFLogsClient:
     """Responsible for FFLogs API calls."""
 
-    def __init__(self, api_url: str = "https://www.fflogs.com/api/v2/client"):
+    def __init__(self, api_url: str = "https://www.fflogs.com/api/v2/user"):
         self.api_url = api_url
 
     def gql_query(
@@ -44,7 +44,7 @@ class BuffQuery(FFLogsClient):
     Provides base functionality for job-specific buff tracking classes.
     """
 
-    def __init__(self, api_url: str = "https://www.fflogs.com/api/v2/client") -> None:
+    def __init__(self, api_url: str = "https://www.fflogs.com/api/v2/user") -> None:
         super().__init__()
         self.api_url = api_url
 

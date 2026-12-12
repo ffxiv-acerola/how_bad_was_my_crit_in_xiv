@@ -1,6 +1,6 @@
 """Tests for the FFLogs encounter-loading callback and role restriction."""
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import dash
 import pytest
@@ -69,6 +69,26 @@ def test_fflogs_error_is_rendered_through_shared_adapter(monkeypatch, saved):
     result = analysis.load_encounter_from_url(1, "https://fflogs.example", Role.TANK.value)
 
     assert result[:2] == (None, fflogs_error_message(error))
+    assert saved == []
+
+
+def test_archived_report_error_reaches_encounter_feedback(monkeypatch, saved):
+    """Show archived-report feedback for an FFLogs GraphQL error without saving."""
+    response = Mock()
+    response.json.return_value = {
+        "errors": [
+            {
+                "message": "This report has been archived. Subscribing users can access the report content via the /user API endpoint."
+            }
+        ]
+    }
+    monkeypatch.setattr("crit_app_v2.fflogs_encounters.client.requests.post", Mock(return_value=response))
+
+    result = analysis.load_encounter_from_url(
+        1, "https://www.fflogs.com/reports/8qt9QmFYT7BwzHPD?fight=61", Role.TANK.value
+    )
+
+    assert result[:2] == (None, fflogs_error_message(FFLogsError(FFLogsErrorCategory.REPORT_ARCHIVED)))
     assert saved == []
 
 

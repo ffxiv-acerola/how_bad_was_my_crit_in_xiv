@@ -15,6 +15,12 @@ from crit_app_v2.ui.fflogs_errors import fflogs_error_message
             "This FFLogs report is private, unavailable, or no longer exists.",
         ),
         (
+            FFLogsErrorCategory.REPORT_ARCHIVED,
+            None,
+            "FFLogs could not retrieve the requested data for this archived report. "
+            "Some report details may still be available through FFLogs.",
+        ),
+        (
             FFLogsErrorCategory.NO_FIGHTS,
             None,
             "No fights were found in this FFLogs report.",
@@ -40,6 +46,12 @@ from crit_app_v2.ui.fflogs_errors import fflogs_error_message
             "FFLogs could not complete this query. Please try again later.",
         ),
         (
+            FFLogsErrorCategory.TOO_MANY_PLAYERS,
+            None,
+            "FFLogs returned more than 8 playable characters for this fight. "
+            "The report may contain duplicate player records and cannot be analyzed.",
+        ),
+        (
             FFLogsErrorCategory.UNEXPECTED_RESPONSE,
             None,
             "FFLogs returned an unexpected response. Please try again later.",
@@ -47,11 +59,13 @@ from crit_app_v2.ui.fflogs_errors import fflogs_error_message
     ],
     ids=[
         "report-unavailable",
+        "report-archived",
         "no-fights",
         "request-rejected",
         "rate-limited",
         "service-unavailable",
         "query-failed",
+        "too-many-players",
         "unexpected-response",
     ],
 )

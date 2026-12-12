@@ -112,6 +112,22 @@ def test_query_last_fight_id_prefers_graphql_errors_to_partial_data(monkeypatch)
     assert error.value.detail == "The report could not be fully loaded."
 
 
+def test_query_classifies_archived_report_error(monkeypatch):
+    """Identify an archived report before encounter data can be loaded."""
+    response = Mock()
+    response.json.return_value = {
+        "errors": [
+            {
+                "message": "This report has been archived. Subscribing users can access the report content via the /user API endpoint."
+            }
+        ]
+    }
+    monkeypatch.setattr("crit_app_v2.fflogs_encounters.client.requests.post", Mock(return_value=response))
+    with pytest.raises(FFLogsError) as error:
+        _query_last_fight_id("report-code")
+    assert error.value.category is FFLogsErrorCategory.REPORT_ARCHIVED
+
+
 @pytest.mark.parametrize(
     ("status_code", "expected_category"),
     [

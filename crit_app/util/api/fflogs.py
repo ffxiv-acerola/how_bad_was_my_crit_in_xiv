@@ -10,7 +10,7 @@ from crit_app.job_data.encounter_data import excluded_enemy_game_ids
 from crit_app.job_data.roles import role_mapping
 
 # API config
-url = "https://www.fflogs.com/api/v2/client"
+url = "https://www.fflogs.com/api/v2/user"
 api_key = FFLOGS_TOKEN  # or copy/paste your key here
 headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
 

@@ -2,7 +2,7 @@ import pandas as pd
 
 from fflogs_rotation.actions import ActionTable
 
-url = "https://www.fflogs.com/api/v2/client"
+url = "https://www.fflogs.com/api/v2/user"
 
 
 class RotationTable(ActionTable):

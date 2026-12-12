@@ -25,6 +25,12 @@ def fflogs_error_message(error: FFLogsError) -> str:
     if error.category is FFLogsErrorCategory.REPORT_UNAVAILABLE:
         return "This FFLogs report is private, unavailable, or no longer exists."
 
+    if error.category is FFLogsErrorCategory.REPORT_ARCHIVED:
+        return (
+            "FFLogs could not retrieve the requested data for this archived report. "
+            "Some report details may still be available through FFLogs."
+        )
+
     if error.category is FFLogsErrorCategory.NO_FIGHTS:
         return "No fights were found in this FFLogs report."
 

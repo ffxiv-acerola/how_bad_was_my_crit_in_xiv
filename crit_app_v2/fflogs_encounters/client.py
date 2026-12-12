@@ -9,7 +9,7 @@ from crit_app_v2.config import FFLOGS_TOKEN
 from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
 from crit_app_v2.fflogs_encounters.models import FFLogsReport
 
-_FFLOGS_API_URL = "https://www.fflogs.com/api/v2/client"
+_FFLOGS_API_URL = "https://www.fflogs.com/api/v2/user"
 
 
 def fflogs_headers() -> dict[str, str]:
@@ -93,6 +93,11 @@ def query_report(
         if error_message == "You do not have permission to view this report.":
             raise FFLogsError(
                 FFLogsErrorCategory.REPORT_UNAVAILABLE,
+                detail=error_message,
+            )
+        if error_message.startswith("This report has been archived."):
+            raise FFLogsError(
+                FFLogsErrorCategory.REPORT_ARCHIVED,
                 detail=error_message,
             )
         raise FFLogsError(

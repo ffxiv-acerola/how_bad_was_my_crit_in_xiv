@@ -74,7 +74,7 @@ class ActionTable(BuffQuery):
         self.encounter_phases = encounter_phases
         self.tenacity = tenacity
 
-        super().__init__(api_url="https://www.fflogs.com/api/v2/client")
+        super().__init__(api_url="https://www.fflogs.com/api/v2/user")
 
         self.excluded_enemy_ids = excluded_enemy_ids
 
