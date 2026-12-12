@@ -61,20 +61,18 @@ chooses the matching record with the lowest analysis ID.
 
 #### Legacy player-analysis cleanup
 
-The standalone SQL script
-[`clean_legacy_analyses.sql`](migration/clean_legacy_analyses.sql)
-**deletes** player reports with stats outside the current v2 ranges, dependent
-access and creation history. It preserves party reports (which may retain
-references to deleted player analyses), encounter rosters, error records, and
-blob files. It also repairs Limit Break kill times
-when all playable players in a fight agree; ambiguous fights are printed as
-warnings and left unchanged. The script prints affected counts and analysis IDs.
+The Python migration
+[`clean_legacy_analyses.py`](migration/clean_legacy_analyses.py)
+**deletes** player reports with stats outside the current v2 ranges, their
+access and creation history, and party analyses that reference those reports
+and their access history. It preserves encounter rosters, error records, and
+blob files. It also repairs Limit Break kill times when all playable players in
+a fight agree. An ambiguous fight aborts the migration.
 
-The one-time migration checks are intentionally excluded from normal pytest
-discovery. Run them explicitly before applying the cleanup:
+Run the migration checks before applying the cleanup:
 
 ```sh
-uv run pytest -q migration/legacy_cleanup_checks.py
+uv run pytest -q tests/migration/test_legacy_cleanup.py
 ```
 
 Stop application writers and back up the database first. For example, with
@@ -82,11 +80,12 @@ SQLite installed and `data/reports.db` as the intended database:
 
 ```sh
 sqlite3 data/reports.db ".backup 'data/reports-before-legacy-cleanup.db'"
-sqlite3 -bail data/reports.db < migration/clean_legacy_analyses.sql
+uv run python -m migration.clean_legacy_analyses data/reports.db
 ```
 
-The cleanup runs in one transaction. Review the warnings and retain the backup;
-the SQL does not delete associated blob files.
+Each cleanup step is verified in one transaction; a failure rolls back the
+entire migration. Retain the backup; the migration does not delete associated
+blob files.
 
 To permanently delete the database, its SQLite sidecars, and all cached blobs,
 run `just db-delete` (or `uv run python -m crit_app_v2.db.setup --delete`).
