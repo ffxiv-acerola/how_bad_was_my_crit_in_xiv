@@ -14,6 +14,7 @@ from werkzeug.serving import make_server
 
 from crit_app_v2.analysis.models import PreparedPlayerAnalysis
 from crit_app_v2.build_providers import xivgear
+from crit_app_v2.build_providers.models import XivGearResponse
 from crit_app_v2.db.setup import initialize_database
 from crit_app_v2.fflogs_encounters import encounters
 
@@ -34,15 +35,17 @@ def _xivgear_response(raw_url):
         "dhit": 1961,
         "wdPhys": 158,
     }
-    return {
-        "sets": [
-            {"name": "First test set", "computedStats": stats},
-            {
-                "name": "Second test set",
-                "computedStats": {**stats, "crit": 3606},
-            },
-        ]
-    }
+    return XivGearResponse.model_validate(
+        {
+            "sets": [
+                {"name": "First test set", "computedStats": stats},
+                {
+                    "name": "Second test set",
+                    "computedStats": {**stats, "crit": 3606},
+                },
+            ]
+        }
+    )
 
 
 def _fflogs_report(_query, variables, operation_name):

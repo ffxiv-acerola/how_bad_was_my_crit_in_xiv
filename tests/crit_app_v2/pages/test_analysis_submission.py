@@ -227,6 +227,80 @@ def test_reused_analysis_search_omits_invalid_build(monkeypatch, stored_encounte
     assert searches[0][-4:] == (None, None, None, None)
 
 
+def test_saved_analysis_reuses_its_persisted_build_reference(monkeypatch, stored_encounter):
+    """Use the server's saved reference when resubmitting an unchanged saved build."""
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(
+        report_id=REPORT,
+        fight_id=7,
+        phase_id=0,
+        player_id=12,
+        job="Warrior",
+        main_stat_pre_bonus=4000,
+        secondary_stat_pre_bonus=500,
+        determination=1500,
+        speed=400,
+        critical_hit=2000,
+        direct_hit=1000,
+        weapon_damage=100,
+        delay=3.36,
+        job_build_provider="xivgear.app",
+        job_build_url="https://xivgear.app/?page=sheet",
+        job_build_id=None,
+        job_build_index=2,
+    )
+    monkeypatch.setattr(analysis, "load_player_analysis_record", lambda _: record, raising=False)
+    searches = []
+    monkeypatch.setattr(
+        analysis, "search_prior_player_analyses", lambda *args: searches.append(args) or ("prior", False)
+    )
+    assert _submit(saved_analysis_id="prior")[0] == "/analysis/prior"
+    assert searches[0][-4:] == ("xivgear.app", "https://xivgear.app/?page=sheet", None, 2)
+
+
+@pytest.mark.parametrize(
+    "change", ["stats", "player", "loaded-build"], ids=["edited-stats", "different-player", "loaded-internal-build"]
+)
+def test_saved_reference_requires_matching_server_record(monkeypatch, stored_encounter, change):
+    """Do not reuse a saved reference after changing inputs or selecting another build."""
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(
+        report_id=REPORT,
+        fight_id=7,
+        phase_id=0,
+        player_id=12,
+        job="Warrior",
+        main_stat_pre_bonus=4000,
+        secondary_stat_pre_bonus=500,
+        determination=1500,
+        speed=400,
+        critical_hit=2000,
+        direct_hit=1000,
+        weapon_damage=100,
+        delay=3.36,
+        job_build_provider="xivgear.app",
+        job_build_url="https://xivgear.app/?page=sheet",
+        job_build_id=None,
+        job_build_index=2,
+    )
+    if change == "player":
+        record.player_id = 13
+    monkeypatch.setattr(analysis, "load_player_analysis_record", lambda _: record)
+    searches = []
+    monkeypatch.setattr(
+        analysis, "search_prior_player_analyses", lambda *args: searches.append(args) or ("prior", False)
+    )
+    overrides = {"saved_analysis_id": "prior"}
+    if change == "stats":
+        overrides["critical_hit"] = 2001
+    elif change == "loaded-build":
+        overrides["loaded_build"] = {"build_provider": "internal"}
+    _submit(**overrides)
+    assert searches[0][-4:] == (None, None, None, None)
+
+
 def test_invalid_stats_are_rejected(stored_encounter, no_prior_work):
     """Reject stats that fail strict model validation."""
     message = "The selected role and job stats are invalid. Review the build."

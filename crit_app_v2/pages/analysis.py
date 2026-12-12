@@ -59,6 +59,7 @@ from crit_app_v2.db.errors import (
 from crit_app_v2.db.player_analysis import (
     PlayerAnalysisCreationRecord,
     PlayerAnalysisRecord,
+    load_player_analysis_record,
     save_player_analysis_if_new,
     search_prior_player_analyses,
 )
@@ -186,6 +187,7 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
                         direct_hit=stats.direct_hit,
                         weapon_damage=stats.weapon_damage,
                         apply_default_gearset=False,
+                        saved_analysis_id=analysis_id,
                     ),
                     fflogs_encounter_card(
                         encounter,
@@ -588,6 +590,7 @@ def restrict_players_to_role(
     State("analysis-history-v2", "data"),
     State("loaded-job-build", "data"),
     State("xiv-gear-select", "value"),
+    State("saved-analysis-id", "data"),
     running=[
         (Output("player-analyze-button", "disabled"), True, False),
         (Output("player-analyze-button", "loading"), True, False),
@@ -611,6 +614,7 @@ def analyze_and_register_rotation(
     analysis_history: list[dict[str, Any]] | None = None,
     loaded_build: dict[str, Any] | None = None,
     selected_build_index: str | None = None,
+    saved_analysis_id: str | None = None,
 ) -> tuple[Any, str, Any]:
     """Validate, compute, and persist a player analysis or reuse a prior one.
 
@@ -766,6 +770,57 @@ def analyze_and_register_rotation(
     build_reference = submitted_build_reference(
         loaded_build, selected_build_index, stats.build
     )
+    reference_values = (
+        (
+            build_reference.provider,
+            build_reference.url,
+            build_reference.build_id,
+            build_reference.index,
+        )
+        if build_reference
+        else (None, None, None, None)
+    )
+    if (
+        loaded_build is None
+        and isinstance(saved_analysis_id, str)
+        and saved_analysis_id
+    ):
+        saved_record = load_player_analysis_record(saved_analysis_id)
+        if saved_record is not None and (
+            saved_record.report_id,
+            saved_record.fight_id,
+            saved_record.phase_id,
+            saved_record.player_id,
+            saved_record.job,
+            saved_record.main_stat_pre_bonus,
+            saved_record.secondary_stat_pre_bonus,
+            saved_record.determination,
+            saved_record.speed,
+            saved_record.critical_hit,
+            saved_record.direct_hit,
+            saved_record.weapon_damage,
+            saved_record.delay,
+        ) == (
+            encounter.encounter_url.report_id,
+            encounter.fight_id_resolved,
+            phase_id,
+            player.player_id,
+            JOB_SPECS[player.job].fflogs_name,
+            stats.main_stat_pre_bonus,
+            stats.secondary_stat_pre_bonus,
+            stats.determination,
+            stats.speed_stat,
+            stats.critical_hit,
+            stats.direct_hit,
+            stats.weapon_damage,
+            stats.delay,
+        ):
+            reference_values = (
+                saved_record.job_build_provider,
+                saved_record.job_build_url,
+                saved_record.job_build_id,
+                saved_record.job_build_index,
+            )
 
     # See if the analysis has been done before
     # Saved-page loading handles any required recalculation under the same ID.
@@ -783,10 +838,7 @@ def analyze_and_register_rotation(
         prepared_analysis.stats.direct_hit,
         prepared_analysis.stats.weapon_damage,
         prepared_analysis.stats.delay,
-        build_reference.provider if build_reference else None,
-        build_reference.url if build_reference else None,
-        build_reference.build_id if build_reference else None,
-        build_reference.index if build_reference else None,
+        *reference_values,
     )
     if prior_analysis_id is not None:
         return f"/analysis/{prior_analysis_id}", "", no_update
@@ -829,10 +881,10 @@ def analyze_and_register_rotation(
             delay=prepared_analysis.stats.delay,
             medication_amount=-1,
             party_bonus=prepared_analysis.stats.party_bonus,
-            job_build_id=build_reference.build_id if build_reference else None,
-            job_build_provider=build_reference.provider if build_reference else None,
-            job_build_url=build_reference.url if build_reference else None,
-            job_build_index=build_reference.index if build_reference else None,
+            job_build_provider=reference_values[0],
+            job_build_url=reference_values[1],
+            job_build_id=reference_values[2],
+            job_build_index=reference_values[3],
         )
 
         history_record = build_player_history_record(

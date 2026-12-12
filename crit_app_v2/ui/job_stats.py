@@ -194,6 +194,7 @@ def player_analysis_job_build(
     weapon_damage: int | None = None,
     build_selector_hidden: bool = True,
     apply_default_gearset: bool = True,
+    saved_analysis_id: str | None = None,
 ) -> dmc.Paper:
     """Create the player-analysis job-stats form.
 
@@ -260,6 +261,7 @@ def player_analysis_job_build(
                         w={"base": "100%", "md": "50%"},
                     ),
                     dcc.Store(id="loaded-job-build"),
+                    dcc.Store(id="saved-analysis-id", data=saved_analysis_id),
                     _create_stat_grid(
                         selected_role,
                         main_stat,
