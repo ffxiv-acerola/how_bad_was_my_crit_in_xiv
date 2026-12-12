@@ -7,6 +7,9 @@ from collections.abc import Callable, Sequence
 from contextlib import closing
 from pathlib import Path
 
+from pydantic import ValidationError
+
+from crit_app_v2.analysis.models import PlayerAnalysisStats
 from crit_app_v2.db.schema import create_report_table
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Role, Stats
 
@@ -124,7 +127,7 @@ def _delete_invalid_analyses(db: sqlite3.Connection) -> None:
 
 
 def _verify_invalid_analyses(db: sqlite3.Connection) -> None:
-    """Verify every identified invalid player and dependent record was removed."""
+    """Verify deletion and validate every retained report's analysis stats."""
     checks = (
         "SELECT 1 FROM report WHERE analysis_id IN (SELECT analysis_id FROM migration_invalid_players)",
         "SELECT 1 FROM creation_player_analysis WHERE analysis_id IN (SELECT analysis_id FROM migration_invalid_players)",
@@ -135,6 +138,51 @@ def _verify_invalid_analyses(db: sqlite3.Connection) -> None:
         raise MigrationVerificationError(
             "Invalid analysis cleanup left dependent records behind"
         )
+    jobs = {spec.fflogs_name: job for job, spec in JOB_SPECS.items()}
+    rows = db.execute("""SELECT analysis_id, job, party_bonus, main_stat_pre_bonus,
+        determination, speed, critical_hit, direct_hit, weapon_damage, secondary_stat_pre_bonus
+        FROM report ORDER BY analysis_id""")
+    for (
+        analysis_id,
+        job_name,
+        bonus,
+        main_stat,
+        det,
+        speed,
+        crit,
+        direct,
+        weapon,
+        secondary,
+    ) in rows:
+        job = jobs.get(job_name)
+        if job is None:
+            raise MigrationVerificationError(
+                f"Retained analysis {analysis_id} has unknown job {job_name!r}"
+            )
+        role = JOB_SPECS[job].role
+        try:
+            PlayerAnalysisStats.model_validate(
+                {
+                    "job": job,
+                    "party_bonus": bonus,
+                    "build": {
+                        "role": role,
+                        "stats": {
+                            "main_stat": main_stat,
+                            "determination": det,
+                            "speed_stat": speed,
+                            "critical_hit": crit,
+                            "direct_hit": direct,
+                            "weapon_damage": weapon,
+                            "tenacity": secondary if role is Role.TANK else None,
+                        },
+                    },
+                }
+            )
+        except ValidationError as error:
+            raise MigrationVerificationError(
+                f"Retained analysis {analysis_id} failed stat validation: {error.errors()[0]['msg']}"
+            ) from error
 
 
 def _repair_limit_break_times(db: sqlite3.Connection) -> None:
