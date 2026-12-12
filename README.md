@@ -54,8 +54,9 @@ Encounter loading records the FFLogs damage-table Limit Break actor separately
 from playable players, when present. Its legacy-compatible database row can be
 used by party analysis; fights without a damage Limit Break have no actor.
 
-Concurrent identical player analyses reuse one saved result. Their calculations
-may both complete, leaving unreferenced blob files for the unused result ID.
+Concurrent player analyses with identical inputs and build references reuse one
+saved result. Different build links or selected sets create separate analyses.
+Their calculations may both complete, leaving unreferenced blob files for the unused result ID.
 Existing duplicate records remain accessible by their original links; reuse
 chooses the matching record with the lowest analysis ID.
 
@@ -72,6 +73,10 @@ The migration also replaces report player names with required FFLogs player IDs,
 using reviewed overrides for ambiguous legacy names and aborting when a report
 cannot be resolved. The migrated schema is intended for v2; migrate at cutover
 after stopping the legacy application.
+This migration also adds the build URL and XIVGear selection columns, retaining
+legacy provider identifiers. For a database already migrated to the v2
+player-ID schema, run `uv run python -m migration.add_build_references data/reports.db`
+instead, after stopping writers and backing up the database.
 
 Run the migration checks before applying the cleanup:
 

@@ -58,7 +58,7 @@ def _encounter() -> Encounter:
     )
 
 
-def _analyze(encounter: Encounter, *, url: str | None = None):
+def _analyze(encounter: Encounter, *, url: str | None = None, loaded_build=None, selected_build_index=None):
     """Call the player-analysis callback with a valid Warrior build draft."""
     return analyze_and_register_rotation(
         1,
@@ -74,6 +74,8 @@ def _analyze(encounter: Encounter, *, url: str | None = None):
         url or "https://www.fflogs.com/reports/abcdefghijklmnop?fight=7",
         "0",
         "12",
+        loaded_build=loaded_build,
+        selected_build_index=selected_build_index,
     )
 
 
@@ -145,7 +147,28 @@ def test_analysis_callback_completes_rotation_and_persists_result(
     monkeypatch.setattr("crit_app_v2.pages.analysis.save_player_analysis_if_new", save_if_new)
     monkeypatch.setattr("crit_app_v2.pages.analysis.uuid4", lambda: "new-id")
 
-    result = _analyze(encounter)
+    loaded = {
+        "build_provider": "xivgear.app",
+        "build_url": {"build_url": "https://xivgear.app/?page=bis%7Ctest"},
+        "build_index": None,
+        "build_role": "Tank",
+        "sets": [
+            {
+                "response_index": 2,
+                "build_name": "Build",
+                "build_stats": {
+                    "main_stat": 4000,
+                    "determination": 1500,
+                    "speed_stat": 400,
+                    "critical_hit": 2000,
+                    "direct_hit": 1000,
+                    "weapon_damage": 100,
+                    "tenacity": 500,
+                },
+            }
+        ],
+    }
+    result = _analyze(encounter, loaded_build=loaded, selected_build_index="2")
 
     if existing_id:
         assert result == ("/analysis/prior-id", "", dash.no_update)
@@ -161,6 +184,11 @@ def test_analysis_callback_completes_rotation_and_persists_result(
     assert prior_searches[0][6] == 500
     assert saved_records[0].analysis_id == "new-id"
     assert saved_records[0].medication_amount == -1
+    assert (saved_records[0].job_build_provider, saved_records[0].job_build_url, saved_records[0].job_build_index) == (
+        "xivgear.app",
+        "https://xivgear.app/?page=bis%7Ctest",
+        2,
+    )
 
 
 @pytest.mark.parametrize("needs_recalculation", [False, True], ids=["current", "flagged"])

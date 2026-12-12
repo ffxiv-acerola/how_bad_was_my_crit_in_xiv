@@ -351,12 +351,19 @@ def _migrate_player_ids(db: sqlite3.Connection) -> None:
     db.execute("ALTER TABLE report RENAME TO migration_original_report")
     db.execute(create_report_table)
     new_columns = [row[1] for row in db.execute("PRAGMA table_info(report)")]
-    if set(columns) - {"player_name"} != set(new_columns) - {"player_id"}:
+    new_optional_columns = {"job_build_url", "job_build_index"}
+    if set(columns) - {"player_name"} != set(new_columns) - {"player_id"} - (
+        new_optional_columns - set(columns)
+    ):
         raise MigrationVerificationError(
             "Legacy report columns do not match the target schema"
         )
     select_columns = [
-        "x.player_id" if column == "player_id" else f"r.{column}"
+        "x.player_id"
+        if column == "player_id"
+        else f"r.{column}"
+        if column in columns
+        else "NULL"
         for column in new_columns
     ]
     db.execute(
@@ -382,6 +389,16 @@ def _verify_player_ids(db: sqlite3.Connection) -> None:
         != db.execute("SELECT COUNT(*) FROM migration_original_report").fetchone()[0]
     ):
         raise MigrationVerificationError("Rebuilt reports differ from original records")
+    for name in ("job_build_url", "job_build_index"):
+        if (
+            name not in columns
+            and db.execute(
+                f"SELECT 1 FROM report WHERE {name} IS NOT NULL LIMIT 1"
+            ).fetchone()
+        ):
+            raise MigrationVerificationError(
+                "New build-reference columns must be empty for legacy reports"
+            )
     info = {row[1]: row for row in db.execute("PRAGMA table_info(report)")}
     if (
         "player_name" in info

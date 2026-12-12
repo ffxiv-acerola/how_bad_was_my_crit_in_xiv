@@ -221,7 +221,10 @@ def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
         job_build=SavedJobBuild(
             role_build=prepared.stats.build,
             job_build_url=saved_build_url(
-                record.job_build_id, record.job_build_provider
+                record.job_build_id,
+                record.job_build_provider,
+                record.job_build_url,
+                record.job_build_index,
             ),
         ),
         encounter_selection=SavedEncounterSelection(

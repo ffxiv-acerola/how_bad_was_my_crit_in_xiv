@@ -14,7 +14,11 @@ from pydantic import AnyHttpUrl
 from crit_app_v2.analysis import saved_player_analysis as saved
 from crit_app_v2.db import analysis_blobs, connection
 from crit_app_v2.db.encounter import save_encounter
-from crit_app_v2.db.player_analysis import PlayerAnalysisRecord, load_player_analysis_record, update_report_table
+from crit_app_v2.db.player_analysis import (
+    PlayerAnalysisRecord,
+    load_player_analysis_record,
+    update_report_table,
+)
 from crit_app_v2.db.schema import create_tables
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel, EncounterUrl
 from crit_app_v2.game_data import Job, Role
@@ -106,6 +110,31 @@ def _set_flags(rotation: int, distribution: int) -> None:
     """Set both redo flags in the test report."""
     with connection.get_connection() as db:
         db.execute("UPDATE report SET redo_rotation_flag = ?, redo_dps_pdf_flag = ?", (rotation, distribution))
+
+
+def test_saved_analysis_restores_selected_xivgear_link(saved_database: Path):
+    """Load the selected XIVGear set through the public saved-analysis workflow."""
+    from urllib.parse import parse_qs, urlsplit
+
+    record = load_player_analysis_record("saved-id")
+    assert record is not None
+    update_report_table(
+        record.model_copy(
+            update={
+                "job_build_provider": "xivgear.app",
+                "job_build_url": "https://xivgear.app/?page=bis%7Ctest",
+                "job_build_id": None,
+                "job_build_index": 3,
+            }
+        )
+    )
+    analysis_blobs.save_rotation_blob("saved-id", _rotation("saved"), saved_database)
+    analysis_blobs.save_distribution_blob(
+        "saved-id", saved.PlayerDpsDistribution.from_job_analysis(_job_result(), 100), saved_database
+    )
+    result = saved.load_saved_player_analysis("saved-id")
+    assert result is not None
+    assert parse_qs(urlsplit(result.job_build.job_build_url).query) == {"page": ["bis|test"], "selectedIndex": ["3"]}
 
 
 @pytest.mark.parametrize(

@@ -15,7 +15,7 @@ def _seed(database) -> None:
             connection.execute(
                 "INSERT INTO report VALUES (?, ?, 1, 0, 'Fight', 100.0, 'WhiteMage', 1,"
                 " 1, 1, 'Mind', NULL, NULL, NULL, 1, 1, 1, 1, 1, 3.0, -1, 0.0,"
-                " NULL, NULL, 0, 0)",
+                " NULL, NULL, NULL, NULL, 0, 0)",
                 (analysis_id, report_id),
             )
         connection.execute(

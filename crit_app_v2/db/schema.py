@@ -49,6 +49,8 @@ create table if not exists report(
     party_bonus REAL NOT NULL,
     job_build_id TEXT,
     job_build_provider TEXT,
+    job_build_url TEXT,
+    job_build_index INTEGER,
     redo_dps_pdf_flag INTEGER NOT NULL,
     redo_rotation_flag INTEGER NOT NULL,
     primary key (analysis_id)

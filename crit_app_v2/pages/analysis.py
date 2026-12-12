@@ -45,6 +45,7 @@ from crit_app_v2.build_providers.build_dispatch import (
     load_job_build,
     validate_job_build_url,
 )
+from crit_app_v2.build_providers.build_reference import submitted_build_reference
 
 # Imported for its callback registrations.
 from crit_app_v2.callbacks import gearsets as _gearset_callbacks  # noqa: F401
@@ -585,6 +586,8 @@ def restrict_players_to_role(
     State("phase-select", "value"),
     State("player-select", "value"),
     State("analysis-history-v2", "data"),
+    State("loaded-job-build", "data"),
+    State("xiv-gear-select", "value"),
     running=[
         (Output("player-analyze-button", "disabled"), True, False),
         (Output("player-analyze-button", "loading"), True, False),
@@ -606,6 +609,8 @@ def analyze_and_register_rotation(
     selected_phase: str | list[str] | None,
     selected_player_id: str | None,
     analysis_history: list[dict[str, Any]] | None = None,
+    loaded_build: dict[str, Any] | None = None,
+    selected_build_index: str | None = None,
 ) -> tuple[Any, str, Any]:
     """Validate, compute, and persist a player analysis or reuse a prior one.
 
@@ -758,6 +763,10 @@ def analyze_and_register_rotation(
             no_update,
         )
 
+    build_reference = submitted_build_reference(
+        loaded_build, selected_build_index, stats.build
+    )
+
     # See if the analysis has been done before
     # Saved-page loading handles any required recalculation under the same ID.
     prior_analysis_id, _needs_recalculation = search_prior_player_analyses(
@@ -774,6 +783,10 @@ def analyze_and_register_rotation(
         prepared_analysis.stats.direct_hit,
         prepared_analysis.stats.weapon_damage,
         prepared_analysis.stats.delay,
+        build_reference.provider if build_reference else None,
+        build_reference.url if build_reference else None,
+        build_reference.build_id if build_reference else None,
+        build_reference.index if build_reference else None,
     )
     if prior_analysis_id is not None:
         return f"/analysis/{prior_analysis_id}", "", no_update
@@ -816,6 +829,10 @@ def analyze_and_register_rotation(
             delay=prepared_analysis.stats.delay,
             medication_amount=-1,
             party_bonus=prepared_analysis.stats.party_bonus,
+            job_build_id=build_reference.build_id if build_reference else None,
+            job_build_provider=build_reference.provider if build_reference else None,
+            job_build_url=build_reference.url if build_reference else None,
+            job_build_index=build_reference.index if build_reference else None,
         )
 
         history_record = build_player_history_record(

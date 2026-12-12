@@ -20,7 +20,9 @@ def app_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     with sqlite3.connect(database_path) as db:
         create_tables(db)
         db.execute("DROP TABLE report")
-        db.execute(create_report_table.replace("player_id INTEGER NOT NULL", "player_name TEXT NOT NULL"))
+        legacy = create_report_table.replace("player_id INTEGER NOT NULL", "player_name TEXT NOT NULL")
+        legacy = legacy.replace("    job_build_url TEXT,\n    job_build_index INTEGER,\n", "")
+        db.execute(legacy)
     return database_path
 
 
@@ -134,6 +136,8 @@ def test_migration_aborts_unsafe_robin_cleanup(app_database, case):
 def test_migration_resolves_unique_and_manual_cold_brew_players(app_database, caplog):
     """Map unique names and use the reviewed IDs for both Cold Brew jobs."""
     update_report_table(_report("valid"))
+    with sqlite3.connect(app_database) as db:
+        db.execute("UPDATE report SET job_build_id='old-id', job_build_provider='etro.gg' WHERE analysis_id='valid'")
     for analysis_id, job in (("sage", "Sage"), ("black-mage", "BlackMage")):
         update_report_table(
             _report(
@@ -163,6 +167,9 @@ def test_migration_resolves_unique_and_manual_cold_brew_players(app_database, ca
         info = {row[1]: row for row in db.execute("PRAGMA table_info(report)")}
         assert "player_name" not in info
         assert info["player_id"][2:4] == ("INTEGER", 1)
+        assert db.execute(
+            "SELECT job_build_id, job_build_provider, job_build_url, job_build_index FROM report WHERE analysis_id='valid'"
+        ).fetchone() == ("old-id", "etro.gg", None, None)
 
 
 def test_migration_logs_specific_changes_and_commit(app_database, caplog):

@@ -186,6 +186,47 @@ def test_phase_beyond_the_last_reached_phase_is_clamped(monkeypatch, stored_enco
     assert searches[0][2] == 0
 
 
+def test_reused_analysis_searches_by_matching_build_reference(monkeypatch, stored_encounter):
+    """Include the external build and selected set when checking for reuse."""
+    searches = []
+    monkeypatch.setattr(
+        analysis, "search_prior_player_analyses", lambda *args: searches.append(args) or ("prior", False)
+    )
+    loaded = {
+        "build_provider": "xivgear.app",
+        "build_url": {"build_url": "https://xivgear.app/?page=bis%7Ctest"},
+        "build_index": None,
+        "build_role": "Tank",
+        "sets": [
+            {
+                "response_index": 2,
+                "build_name": "Build",
+                "build_stats": {
+                    "main_stat": 4000,
+                    "determination": 1500,
+                    "speed_stat": 400,
+                    "critical_hit": 2000,
+                    "direct_hit": 1000,
+                    "weapon_damage": 100,
+                    "tenacity": 500,
+                },
+            }
+        ],
+    }
+    assert _submit(loaded_build=loaded, selected_build_index="2") == ("/analysis/prior", "", dash.no_update)
+    assert searches[0][-4:] == ("xivgear.app", "https://xivgear.app/?page=bis%7Ctest", None, 2)
+
+
+def test_reused_analysis_search_omits_invalid_build(monkeypatch, stored_encounter):
+    """Treat stale or invalid loaded-build state as a manual submission."""
+    searches = []
+    monkeypatch.setattr(
+        analysis, "search_prior_player_analyses", lambda *args: searches.append(args) or ("prior", False)
+    )
+    assert _submit(loaded_build={"build_provider": "xivgear.app"}, selected_build_index="2")[0] == "/analysis/prior"
+    assert searches[0][-4:] == (None, None, None, None)
+
+
 def test_invalid_stats_are_rejected(stored_encounter, no_prior_work):
     """Reject stats that fail strict model validation."""
     message = "The selected role and job stats are invalid. Review the build."

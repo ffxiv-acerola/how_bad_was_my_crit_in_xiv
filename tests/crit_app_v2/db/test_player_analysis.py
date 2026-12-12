@@ -58,6 +58,10 @@ def _search(record: player_analysis.PlayerAnalysisRecord, **overrides):
         direct_hit=record.direct_hit,
         weapon_damage=record.weapon_damage,
         delay=record.delay,
+        job_build_provider=record.job_build_provider,
+        job_build_url=record.job_build_url,
+        job_build_id=record.job_build_id,
+        job_build_index=record.job_build_index,
     )
     values.update(overrides)
     return player_analysis.search_prior_player_analyses(*values.values())
@@ -176,6 +180,66 @@ def test_analysis_save_reuses_matches_but_saves_different_stats(app_database, qu
 
     assert set(query_database("SELECT analysis_id FROM report")) == {("first",), ("different",)}
     assert set(query_database("SELECT analysis_id FROM creation_player_analysis")) == {("first",), ("different",)}
+
+
+def test_concurrent_reuse_creates_new_analysis_for_different_reference(app_database):
+    """Keep each saved link when matching stats have different provider references."""
+    first = _record(analysis_id="first", job_build_provider="etro.gg", job_build_url="https://etro.gg/gearset/old")
+    later = _record(
+        analysis_id="later",
+        job_build_provider="xivgear.app",
+        job_build_url="https://xivgear.app/?page=sheet",
+        job_build_index=2,
+    )
+    for record in (first, later):
+        creation = player_analysis.PlayerAnalysisCreationRecord(
+            analysis_id=record.analysis_id, creation_ts=datetime.now()
+        )
+        assert player_analysis.save_player_analysis_if_new(record, creation) == record.analysis_id
+    saved = player_analysis.load_player_analysis_record("first")
+    assert saved is not None
+    assert (saved.job_build_provider, saved.job_build_url, saved.job_build_index) == (
+        "etro.gg",
+        "https://etro.gg/gearset/old",
+        None,
+    )
+
+
+def test_concurrent_reuse_keeps_matching_reference(app_database):
+    """Reuse a completed analysis when the original URL and selected set match."""
+    for analysis_id in ("first", "later"):
+        record = _record(
+            analysis_id=analysis_id,
+            job_build_provider="xivgear.app",
+            job_build_url="https://xivgear.app/?page=sheet",
+            job_build_index=2,
+        )
+        creation = player_analysis.PlayerAnalysisCreationRecord(analysis_id=analysis_id, creation_ts=datetime.now())
+        assert player_analysis.save_player_analysis_if_new(record, creation) == "first"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "matches"),
+    [
+        ({}, True),
+        ({"job_build_provider": "etro.gg"}, False),
+        ({"job_build_url": "https://xivgear.app/?page=other"}, False),
+        ({"job_build_id": "different"}, False),
+        ({"job_build_index": 3}, False),
+        ({"job_build_provider": None, "job_build_url": None, "job_build_id": None, "job_build_index": None}, False),
+    ],
+    ids=["same", "provider", "url", "legacy-id", "selected-set", "manual"],
+)
+def test_prior_search_requires_matching_build_reference(app_database, overrides, matches):
+    """Reuse only a record with the same provider reference and selection."""
+    record = _record(
+        job_build_provider="xivgear.app",
+        job_build_url="https://xivgear.app/?page=sheet",
+        job_build_id="old",
+        job_build_index=2,
+    )
+    player_analysis.update_report_table(record)
+    assert _search(record, **overrides) == (("analysis-id", False) if matches else (None, False))
 
 
 def test_analysis_save_requires_matching_creation_id(app_database, query_database) -> None:
