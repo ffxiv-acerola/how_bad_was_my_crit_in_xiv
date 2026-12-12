@@ -157,7 +157,7 @@ def test_analysis_callback_completes_rotation_and_persists_result(
         ]
         assert history.records[0].percentile == pytest.approx(1 / 3)
     assert len(prior_searches) == 1
-    assert prior_searches[0][3:6] == ("Warrior", "Player", 4000)
+    assert prior_searches[0][3:6] == ("Warrior", 12, 4000)
     assert prior_searches[0][6] == 500
     assert saved_records[0].analysis_id == "new-id"
     assert saved_records[0].medication_amount == -1

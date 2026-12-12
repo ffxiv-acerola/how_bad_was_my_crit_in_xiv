@@ -32,7 +32,7 @@ create table if not exists report(
     encounter_name TEXT NOT NULL,
     active_dps_time REAL NOT NULL,
     job TEXT NOT NULL,
-    player_name TEXT NOT NULL,
+    player_id INTEGER NOT NULL,
     main_stat_pre_bonus INTEGER NOT NULL,
     main_stat INTEGER NOT NULL,
     main_stat_type TEXT NOT NULL,

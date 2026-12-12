@@ -68,6 +68,10 @@ access and creation history, and party analyses that reference those reports
 and their access history. It preserves encounter rosters, error records, and
 blob files. It also repairs Limit Break kill times when all playable players in
 a fight agree. An ambiguous fight aborts the migration.
+The migration also replaces report player names with required FFLogs player IDs,
+using reviewed overrides for ambiguous legacy names and aborting when a report
+cannot be resolved. The migrated schema is intended for v2; migrate at cutover
+after stopping the legacy application.
 
 Run the migration checks before applying the cleanup:
 
@@ -80,12 +84,15 @@ SQLite installed and `data/reports.db` as the intended database:
 
 ```sh
 sqlite3 data/reports.db ".backup 'data/reports-before-legacy-cleanup.db'"
-uv run python -m migration.clean_legacy_analyses data/reports.db
+uv run python -m migration.clean_legacy_analyses data/reports.db 2> legacy-migration.log
 ```
 
 Each cleanup step is verified in one transaction; a failure rolls back the
 entire migration. Retain the backup; the migration does not delete associated
-blob files.
+blob files. The log records the individual deleted records, kill-time repairs,
+and player-ID assignments. Changes are marked `PENDING` until the final commit
+or rollback message. Keep the log with the database backup; it contains player
+names and analysis identifiers.
 
 To permanently delete the database, its SQLite sidecars, and all cached blobs,
 run `just db-delete` (or `uv run python -m crit_app_v2.db.setup --delete`).

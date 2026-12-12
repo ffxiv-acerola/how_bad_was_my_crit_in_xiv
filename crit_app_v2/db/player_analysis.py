@@ -27,7 +27,7 @@ class PlayerAnalysisRecord(BaseModel):
     encounter_name: str
     active_dps_time: float
     job: str
-    player_name: str
+    player_id: int
     main_stat_pre_bonus: int
     main_stat: int
     main_stat_type: str
@@ -97,13 +97,13 @@ def player_analysis_meta_info(analysis_id: str) -> tuple[str, str, str, float] |
     """
     sql_query = """
         select distinct
-        report.player_name as player_name,
+        encounter.player_name as player_name,
         report.job as job,
         report.encounter_name as encounter_name,
         kill_time
     from
         report
-        inner join encounter using (report_id, fight_id)
+        inner join encounter using (report_id, fight_id, player_id)
     where
         analysis_id = ?
     """
@@ -142,7 +142,7 @@ def search_prior_player_analyses(
     fight_id: int,
     fight_phase: int,
     job: str,
-    player_name: str,
+    player_id: int,
     main_stat_pre_bonus: int,
     secondary_stat_pre_bonus: int | None,
     determination: int,
@@ -161,7 +161,7 @@ def search_prior_player_analyses(
         fight_id (int): Fight ID within report
         fight_phase (int): Phase ID within fight
         job (str): Player job/class
-        player_name (str): Player name
+        player_id (int): FFLogs actor ID within the report.
         main_stat_pre_bonus (int): Main stat value, without bonus applied
         secondary_stat_pre_bonus (int | None): Secondary stat value, without bonus applied
         determination (int): Determination stat
@@ -193,7 +193,7 @@ def search_prior_player_analyses(
         AND fight_id = ?
         AND phase_id = ?
         AND job = ?
-        AND player_name = ?
+        AND player_id = ?
         AND main_stat_pre_bonus = ?
         AND (
             secondary_stat_pre_bonus = ?
@@ -214,7 +214,7 @@ def search_prior_player_analyses(
         fight_id,
         fight_phase,
         job,
-        player_name,
+        player_id,
         main_stat_pre_bonus,
         secondary_stat_pre_bonus,
         *tank_jobs,
@@ -283,7 +283,7 @@ def save_player_analysis_if_new(
             record.fight_id,
             record.phase_id,
             record.job,
-            record.player_name,
+            record.player_id,
             record.main_stat_pre_bonus,
             record.secondary_stat_pre_bonus,
             record.determination,
@@ -375,7 +375,7 @@ def retrieve_player_analysis_information(analysis_id: str) -> dict[str, Any] | N
         redo_dps_pdf_flag
     from
         encounter
-        inner join report using (report_id, fight_id, player_name)
+        inner join report using (report_id, fight_id, player_id)
     where
         analysis_id = ?
     """

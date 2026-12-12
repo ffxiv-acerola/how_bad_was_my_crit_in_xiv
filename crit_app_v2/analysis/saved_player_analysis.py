@@ -92,7 +92,7 @@ def prepare_saved_player_analysis(
     matches = [
         player
         for player in encounter.players
-        if player.player_name == record.player_name
+        if player.player_id == record.player_id
         and JOB_SPECS[player.job].fflogs_name == record.job
     ]
     if len(matches) != 1:
@@ -146,7 +146,7 @@ def _log_recompute_error(
                 encounter_name=record.encounter_name,
                 phase_id=record.phase_id,
                 job=record.job,
-                player_name=record.player_name,
+                player_name=prepared.player.player_name,
                 main_stat_pre_bonus=record.main_stat_pre_bonus,
                 main_stat=record.main_stat,
                 main_stat_type=record.main_stat_type,

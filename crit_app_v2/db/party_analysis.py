@@ -182,7 +182,7 @@ def get_party_analysis_player_build(
         r.analysis_id,
         e.role,
         r.job,
-        r.player_name,
+        e.player_name,
         e.player_id,
         r.main_stat_pre_bonus,
         r.secondary_stat_pre_bonus,
@@ -196,7 +196,7 @@ def get_party_analysis_player_build(
         r.job_build_provider
     FROM
         report r
-        inner join encounter e using (report_id, fight_id, player_name, job)
+        inner join encounter e using (report_id, fight_id, player_id)
     WHERE r.analysis_id IN (
         SELECT analysis_id_1 FROM party_report WHERE party_analysis_id = ?
         UNION ALL
@@ -214,7 +214,7 @@ def get_party_analysis_player_build(
         UNION ALL
         SELECT analysis_id_8 FROM party_report WHERE party_analysis_id = ?
     )
-    order by job, player_name, player_id
+    order by r.job, e.player_name, e.player_id
     """
     params = tuple([party_analysis_id] * 8)
 

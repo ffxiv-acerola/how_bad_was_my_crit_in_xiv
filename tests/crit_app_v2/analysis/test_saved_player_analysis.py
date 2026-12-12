@@ -78,7 +78,7 @@ def saved_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
             encounter_name="Black Cat",
             active_dps_time=100,
             job="Warrior",
-            player_name="Player",
+            player_id=12,
             main_stat_pre_bonus=4000,
             main_stat=4040,
             main_stat_type="strength",
@@ -223,22 +223,23 @@ def test_saved_healer_ignores_legacy_strength_as_tenacity(saved_database: Path) 
     assert prepared.stats.secondary_stat_pre_bonus == 214
 
 
-def test_missing_and_ambiguous_saved_player(saved_database: Path) -> None:
-    """Do not select an arbitrary player when a saved roster is ambiguous."""
+def test_same_named_saved_players_resolve_by_id(saved_database: Path) -> None:
+    """Resolve the selected player when a roster contains duplicate names."""
     assert saved.load_saved_player_analysis("missing-id") is None
     with connection.get_connection() as db:
         db.execute(
             "INSERT INTO encounter SELECT report_id, fight_id, encounter_id, last_phase_index, encounter_name, kill_time, player_name, player_server, 99, pet_ids, excluded_enemy_ids, job, role FROM encounter WHERE player_id = 12"
         )
-    with pytest.raises(ValueError, match="ambiguous"):
-        saved.load_saved_player_analysis("saved-id")
+    record = load_player_analysis_record("saved-id")
+    assert record is not None
+    assert saved.prepare_saved_player_analysis(record).player.player_id == 12
 
 
 @pytest.mark.parametrize(
     ("statement", "message"),
     [
         ("DELETE FROM encounter", "unavailable"),
-        ("UPDATE encounter SET player_name = 'Someone Else'", "missing or ambiguous"),
+        ("UPDATE encounter SET player_id = 99", "missing or ambiguous"),
         ("UPDATE encounter SET encounter_id = -1", "not supported"),
     ],
     ids=["no-encounter", "player-absent", "unsupported-encounter"],

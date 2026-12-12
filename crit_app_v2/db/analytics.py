@@ -49,7 +49,7 @@ def query_analysis_records(database_uri: Path | None = None) -> pd.DataFrame:
                 e.player_server AS region
             FROM creation_player_analysis cpa
             LEFT JOIN report r USING (analysis_id)
-            LEFT JOIN encounter e USING (report_id, fight_id, player_name)
+            LEFT JOIN encounter e USING (report_id, fight_id, player_id)
             WHERE cpa.creation_ts IS NOT NULL
             """,
             connection,

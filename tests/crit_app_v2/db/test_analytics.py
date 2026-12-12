@@ -13,7 +13,7 @@ def _seed(database) -> None:
     with closing(sqlite3.connect(database)) as connection:
         for analysis_id, report_id in (("with", "r1"), ("without", "r2"), ("undated", "r3")):
             connection.execute(
-                "INSERT INTO report VALUES (?, ?, 1, 0, 'Fight', 100.0, 'WhiteMage', 'P',"
+                "INSERT INTO report VALUES (?, ?, 1, 0, 'Fight', 100.0, 'WhiteMage', 1,"
                 " 1, 1, 'Mind', NULL, NULL, NULL, 1, 1, 1, 1, 1, 3.0, -1, 0.0,"
                 " NULL, NULL, 0, 0)",
                 (analysis_id, report_id),
@@ -68,3 +68,16 @@ def test_empty_database_gives_empty_frame(app_database):
 
     assert df.empty
     assert list(df.columns) == ANALYTICS_COLUMNS
+
+
+def test_same_named_encounter_players_do_not_duplicate_analytics(app_database):
+    """Join the saved player ID even when two actors share a name."""
+    _seed(app_database)
+    with closing(sqlite3.connect(app_database)) as db, db:
+        db.execute(
+            "INSERT INTO encounter VALUES ('r1', 1, 97, NULL, 'Fight', 100.0, 'P',"
+            " 'Jenova', 2, NULL, NULL, 'BlackMage', 'Magical Ranged')"
+        )
+    rows = query_analysis_records().query("analysis_id == 'with'")
+    assert len(rows) == 1
+    assert rows.iloc[0]["job"] == "WhiteMage"

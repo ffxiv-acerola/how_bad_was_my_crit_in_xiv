@@ -54,7 +54,7 @@ def _record(analysis_id: str, name: str, job: Job, **overrides) -> player_analys
         encounter_name="Black Cat",
         active_dps_time=100.0,
         job=job.value,
-        player_name=name,
+        player_id=next(pid for player_name, pid, _, _ in PLAYERS if player_name == name),
         main_stat_pre_bonus=5000,
         main_stat=5050,
         main_stat_type="mind",
@@ -208,7 +208,7 @@ def test_duplicate_prior_analyses_reuse_a_deterministic_record(app_database, cap
         )
 
     result = player_analysis.search_prior_player_analyses(
-        REPORT, 7, 0, "WhiteMage", "Healer", 5000, None, 2000, 400, 2500, 1000, 145, 3.44
+        REPORT, 7, 0, "WhiteMage", 2, 5000, None, 2000, 400, 2500, 1000, 145, 3.44
     )
     assert result == ("first", True)
     assert player_analysis.check_valid_player_analysis_id("second")
@@ -220,7 +220,7 @@ def test_non_tank_search_ignores_the_secondary_stat(app_database):
     player_analysis.update_report_table(_record("healer", "Healer", Job.WHITE_MAGE, secondary_stat_pre_bonus=214))
 
     result = player_analysis.search_prior_player_analyses(
-        REPORT, 7, 0, "WhiteMage", "Healer", 5000, 999, 2000, 400, 2500, 1000, 145, 3.44
+        REPORT, 7, 0, "WhiteMage", 2, 5000, 999, 2000, 400, 2500, 1000, 145, 3.44
     )
 
     assert result == ("healer", False)

@@ -1,16 +1,38 @@
 """Clean invalid legacy analyses and repair Limit Break encounter durations."""
 
 import argparse
+import logging
 import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from pathlib import Path
 
+from crit_app_v2.db.schema import create_report_table
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Role, Stats
+
+logger = logging.getLogger(__name__)
+
+MANUAL_PLAYER_IDS = (
+    ("nXQt8a4MFNbzZWhp", 2, "Cold Brew", "Sage", 5),
+    ("nXQt8a4MFNbzZWhp", 2, "Cold Brew", "BlackMage", 6),
+)
 
 
 class MigrationVerificationError(RuntimeError):
     """A migration step could not be verified and must be rolled back."""
+
+
+def _log_rows(db: sqlite3.Connection, operation: str, query: str) -> None:
+    """Log each planned change with column names while the transaction is open."""
+    if not logger.isEnabledFor(logging.INFO):
+        return
+    cursor = db.execute(query)
+    columns = tuple(description[0] for description in cursor.description or ())
+    count = 0
+    for row in cursor:
+        logger.info("PENDING %s %s", operation, dict(zip(columns, row, strict=True)))
+        count += 1
+    logger.info("PENDING %s count=%d", operation, count)
 
 
 def _delete_invalid_analyses(db: sqlite3.Connection) -> None:
@@ -54,6 +76,37 @@ def _delete_invalid_analyses(db: sqlite3.Connection) -> None:
     db.execute(
         "INSERT INTO migration_invalid_parties SELECT party_analysis_id FROM party_report WHERE "
         + references
+    )
+    _log_rows(
+        db,
+        "delete_report",
+        """SELECT r.analysis_id, r.report_id, r.fight_id,
+        r.player_name, r.job, r.main_stat_pre_bonus, r.determination, r.speed,
+        r.critical_hit, r.direct_hit, r.weapon_damage, r.secondary_stat_pre_bonus
+        FROM report r JOIN migration_invalid_players p USING (analysis_id)
+        ORDER BY r.analysis_id""",
+    )
+    _log_rows(
+        db,
+        "delete_party_report",
+        """SELECT p.* FROM party_report p
+        JOIN migration_invalid_parties i ON i.analysis_id = p.party_analysis_id
+        ORDER BY p.party_analysis_id""",
+    )
+    _log_rows(
+        db,
+        "delete_access",
+        """SELECT analysis_id, access_datetime FROM access
+        WHERE analysis_id IN (SELECT analysis_id FROM migration_invalid_players)
+           OR analysis_id IN (SELECT analysis_id FROM migration_invalid_parties)
+        ORDER BY analysis_id, access_datetime""",
+    )
+    _log_rows(
+        db,
+        "delete_creation",
+        """SELECT c.analysis_id, c.creation_ts
+        FROM creation_player_analysis c JOIN migration_invalid_players p USING (analysis_id)
+        ORDER BY c.analysis_id""",
     )
     db.execute(
         "DELETE FROM access WHERE analysis_id IN (SELECT analysis_id FROM migration_invalid_players) "
@@ -102,6 +155,15 @@ def _repair_limit_break_times(db: sqlite3.Connection) -> None:
         raise MigrationVerificationError(
             "Limit Break fight has no unanimous playable-player kill time"
         )
+    _log_rows(
+        db,
+        "repair_limit_break",
+        """SELECT lb.report_id, lb.fight_id, lb.player_id,
+        lb.kill_time AS old_kill_time, t.kill_time AS new_kill_time
+        FROM encounter lb JOIN migration_lb_times t
+          ON t.report_id = lb.report_id AND t.fight_id = lb.fight_id AND t.player_id = lb.player_id
+        WHERE lb.kill_time != t.kill_time ORDER BY lb.report_id, lb.fight_id, lb.player_id""",
+    )
     db.execute(
         """UPDATE encounter AS lb SET kill_time = (
             SELECT t.kill_time FROM migration_lb_times t
@@ -125,6 +187,113 @@ def _verify_limit_break_times(db: sqlite3.Connection) -> None:
         raise MigrationVerificationError("Limit Break kill-time verification failed")
 
 
+def _migrate_player_ids(db: sqlite3.Connection) -> None:
+    """Resolve legacy names and rebuild reports with required player IDs."""
+    columns = [row[1] for row in db.execute("PRAGMA table_info(report)")]
+    if "player_name" not in columns:
+        raise MigrationVerificationError(
+            "Expected the legacy report schema with player_name"
+        )
+    db.execute("""CREATE TEMP TABLE migration_manual_player_ids (
+        report_id TEXT NOT NULL, fight_id INTEGER NOT NULL, player_name TEXT NOT NULL,
+        job TEXT NOT NULL, player_id INTEGER NOT NULL,
+        PRIMARY KEY (report_id, fight_id, player_name, job))""")
+    db.executemany(
+        "INSERT INTO migration_manual_player_ids VALUES (?, ?, ?, ?, ?)",
+        MANUAL_PLAYER_IDS,
+    )
+    db.execute("""CREATE TEMP TABLE migration_resolved_player_ids AS
+        SELECT r.analysis_id, COALESCE(m.player_id,
+            CASE WHEN COUNT(e.player_id) = 1 THEN MIN(e.player_id) END) AS player_id
+        FROM report r
+        LEFT JOIN encounter e ON e.report_id = r.report_id AND e.fight_id = r.fight_id
+            AND e.player_name = r.player_name
+        LEFT JOIN migration_manual_player_ids m ON m.report_id = r.report_id
+            AND m.fight_id = r.fight_id AND m.player_name = r.player_name AND m.job = r.job
+        GROUP BY r.analysis_id""")
+    unresolved = db.execute("""SELECT r.analysis_id, r.report_id, r.fight_id, r.player_name, r.job
+        FROM report r JOIN migration_resolved_player_ids x USING (analysis_id)
+        LEFT JOIN encounter e ON e.report_id = r.report_id AND e.fight_id = r.fight_id
+            AND e.player_id = x.player_id AND e.player_name = r.player_name AND e.job = r.job
+        WHERE x.player_id IS NULL OR e.player_id IS NULL ORDER BY r.analysis_id""").fetchall()
+    if unresolved:
+        raise MigrationVerificationError(
+            f"Unresolved or invalid player mappings: {unresolved}"
+        )
+    if (
+        db.execute("SELECT COUNT(*) FROM report").fetchone()[0]
+        != db.execute("SELECT COUNT(*) FROM migration_resolved_player_ids").fetchone()[
+            0
+        ]
+    ):
+        raise MigrationVerificationError("Player mapping does not cover every report")
+    extra_schema = db.execute(
+        "SELECT type, name FROM sqlite_master WHERE tbl_name = 'report' "
+        "AND type IN ('index', 'trigger') AND sql IS NOT NULL"
+    ).fetchall()
+    if extra_schema:
+        raise MigrationVerificationError(
+            f"Report has indexes or triggers requiring migration: {extra_schema}"
+        )
+    _log_rows(
+        db,
+        "assign_player_id",
+        """SELECT r.analysis_id, r.report_id, r.fight_id,
+        r.player_name, r.job, x.player_id,
+        CASE WHEN m.player_id IS NULL THEN 'unique_name' ELSE 'manual' END AS source
+        FROM report r JOIN migration_resolved_player_ids x USING (analysis_id)
+        LEFT JOIN migration_manual_player_ids m ON m.report_id = r.report_id
+          AND m.fight_id = r.fight_id AND m.player_name = r.player_name AND m.job = r.job
+        ORDER BY r.analysis_id""",
+    )
+    logger.info(
+        "PENDING report schema: replace player_name with player_id INTEGER NOT NULL"
+    )
+    db.execute("ALTER TABLE report RENAME TO migration_original_report")
+    db.execute(create_report_table)
+    new_columns = [row[1] for row in db.execute("PRAGMA table_info(report)")]
+    if set(columns) - {"player_name"} != set(new_columns) - {"player_id"}:
+        raise MigrationVerificationError(
+            "Legacy report columns do not match the target schema"
+        )
+    select_columns = [
+        "x.player_id" if column == "player_id" else f"r.{column}"
+        for column in new_columns
+    ]
+    db.execute(
+        f"INSERT INTO report ({', '.join(new_columns)}) SELECT {', '.join(select_columns)} "
+        "FROM migration_original_report r JOIN migration_resolved_player_ids x USING (analysis_id)"
+    )
+
+
+def _verify_player_ids(db: sqlite3.Connection) -> None:
+    """Verify rebuilt reports retain every original value and resolved identity."""
+    columns = [
+        row[1]
+        for row in db.execute("PRAGMA table_info(migration_original_report)")
+        if row[1] != "player_name"
+    ]
+    old_values = ", ".join(f"o.{name}" for name in columns)
+    new_values = ", ".join(f"n.{name}" for name in columns)
+    if (
+        db.execute(
+            f"SELECT {old_values}, x.player_id FROM migration_original_report o JOIN migration_resolved_player_ids x USING (analysis_id) EXCEPT SELECT {new_values}, n.player_id FROM report n"
+        ).fetchone()
+        or db.execute("SELECT COUNT(*) FROM report").fetchone()[0]
+        != db.execute("SELECT COUNT(*) FROM migration_original_report").fetchone()[0]
+    ):
+        raise MigrationVerificationError("Rebuilt reports differ from original records")
+    info = {row[1]: row for row in db.execute("PRAGMA table_info(report)")}
+    if (
+        "player_name" in info
+        or "player_id" not in info
+        or info["player_id"][2].upper() != "INTEGER"
+        or not info["player_id"][3]
+    ):
+        raise MigrationVerificationError("Rebuilt report player ID schema is invalid")
+    db.execute("DROP TABLE migration_original_report")
+
+
 def migrate(db: sqlite3.Connection) -> None:
     """Run and verify each cleanup step in one transaction, rolling back on error."""
     steps: tuple[
@@ -135,6 +304,7 @@ def migrate(db: sqlite3.Connection) -> None:
     ] = (
         (_delete_invalid_analyses, _verify_invalid_analyses),
         (_repair_limit_break_times, _verify_limit_break_times),
+        (_migrate_player_ids, _verify_player_ids),
     )
     if db.in_transaction:
         raise ValueError(
@@ -142,18 +312,28 @@ def migrate(db: sqlite3.Connection) -> None:
         )
     try:
         db.execute("BEGIN IMMEDIATE")
+        logger.info(
+            "Migration transaction started; PENDING changes are not yet committed"
+        )
         for perform, verify in steps:
             perform(db)
             verify(db)
+            logger.info("Verified migration step %s (pending commit)", perform.__name__)
         for table in (
             "migration_invalid_players",
             "migration_invalid_parties",
             "migration_lb_times",
+            "migration_manual_player_ids",
+            "migration_resolved_player_ids",
         ):
             db.execute(f"DROP TABLE {table}")
         db.commit()
+        logger.info("Migration transaction committed; PENDING changes were applied")
     except BaseException:
         db.rollback()
+        logger.exception(
+            "Migration transaction rolled back; PENDING changes were not applied"
+        )
         raise
 
 
@@ -164,6 +344,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "database", type=Path, help="existing SQLite database to migrate"
     )
     args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     uri = args.database.resolve().as_uri() + "?mode=rw"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         migrate(db)

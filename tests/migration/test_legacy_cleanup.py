@@ -1,13 +1,13 @@
 """Tests for the transactional legacy-analysis cleanup."""
 
+import logging
 import sqlite3
 from pathlib import Path
 
 import pytest
 
 from crit_app_v2.db import connection
-from crit_app_v2.db.player_analysis import PlayerAnalysisRecord, update_report_table
-from crit_app_v2.db.schema import create_tables
+from crit_app_v2.db.schema import create_report_table, create_tables
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
 from migration.clean_legacy_analyses import MigrationVerificationError, migrate
 
@@ -19,10 +19,12 @@ def app_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(connection, "DB_URI", database_path)
     with sqlite3.connect(database_path) as db:
         create_tables(db)
+        db.execute("DROP TABLE report")
+        db.execute(create_report_table.replace("player_id INTEGER NOT NULL", "player_name TEXT NOT NULL"))
     return database_path
 
 
-def _report(analysis_id: str, **overrides: object) -> PlayerAnalysisRecord:
+def _report(analysis_id: str, **overrides: object) -> dict[str, object]:
     """Build a stored player analysis at valid lower stat boundaries."""
     data: dict[str, object] = {
         "analysis_id": analysis_id,
@@ -47,15 +49,163 @@ def _report(analysis_id: str, **overrides: object) -> PlayerAnalysisRecord:
         "delay": 3.36,
         "medication_amount": -1,
         "party_bonus": 1.05,
+        "redo_dps_pdf_flag": 0,
+        "redo_rotation_flag": 0,
     }
     data.update(overrides)
-    return PlayerAnalysisRecord.model_validate(data)
+    return data
+
+
+def update_report_table(record: dict[str, object]) -> None:
+    """Insert a legacy report and its player for retained cleanup fixtures."""
+    with sqlite3.connect(connection.DB_URI) as db:
+        columns = list(record)
+        db.execute(
+            f"INSERT INTO report ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+            tuple(record.values()),
+        )
+        if record["analysis_id"] in ("valid", "healer"):
+            db.execute(
+                "INSERT INTO encounter VALUES (?, ?, 93, 0, 'Boss', 100, ?, NULL, 900, NULL, NULL, ?, 'Tank')",
+                (record["report_id"], record["fight_id"], record["player_name"], record["job"]),
+            )
 
 
 def _run_cleanup(path: Path) -> None:
     """Execute the migration against a temporary production-schema DB."""
     with sqlite3.connect(path) as db:
         migrate(db)
+
+
+def test_migration_resolves_unique_and_manual_cold_brew_players(app_database, caplog):
+    """Map unique names and use the reviewed IDs for both Cold Brew jobs."""
+    update_report_table(_report("valid"))
+    for analysis_id, job in (("sage", "Sage"), ("black-mage", "BlackMage")):
+        update_report_table(
+            _report(
+                analysis_id,
+                report_id="nXQt8a4MFNbzZWhp",
+                fight_id=2,
+                player_name="Cold Brew",
+                job=job,
+                secondary_stat_pre_bonus=None,
+            )
+        )
+    with sqlite3.connect(app_database) as db:
+        db.executemany(
+            "INSERT INTO encounter VALUES ('nXQt8a4MFNbzZWhp', 2, 93, 0, 'Boss', 100, 'Cold Brew', 'Jenova', ?, NULL, NULL, ?, ?)",
+            [(5, "Sage", "Healer"), (6, "BlackMage", "Magical Ranged")],
+        )
+    with caplog.at_level(logging.INFO, logger="migration.clean_legacy_analyses"):
+        _run_cleanup(app_database)
+    assert "'player_id': 5, 'source': 'manual'" in caplog.text
+    assert "'player_id': 6, 'source': 'manual'" in caplog.text
+    with sqlite3.connect(app_database) as db:
+        assert dict(db.execute("SELECT analysis_id, player_id FROM report")) == {
+            "valid": 900,
+            "sage": 5,
+            "black-mage": 6,
+        }
+        info = {row[1]: row for row in db.execute("PRAGMA table_info(report)")}
+        assert "player_name" not in info
+        assert info["player_id"][2:4] == ("INTEGER", 1)
+
+
+def test_migration_logs_specific_changes_and_commit(app_database, caplog):
+    """Log deleted records, repaired durations, resolved IDs, and final commit."""
+    update_report_table(_report("invalid", determination=0))
+    update_report_table(_report("valid"))
+    with sqlite3.connect(app_database) as db:
+        db.execute("INSERT INTO access VALUES ('invalid', '2024-01-01')")
+        db.execute("INSERT INTO creation_player_analysis VALUES ('invalid', '2024-01-01')")
+        db.execute(
+            "INSERT INTO party_report VALUES ('party', 'abcdefghijklmnop', 7, 0, 'invalid', 'p2', 'p3', 'p4', NULL, NULL, NULL, NULL, 0)"
+        )
+        db.execute("INSERT INTO access VALUES ('party', '2024-01-01')")
+        db.execute(
+            "INSERT INTO encounter VALUES ('abcdefghijklmnop', 7, 93, 0, 'Boss', 105, 'Limit Break', NULL, 901, NULL, NULL, 'LimitBreak', 'Limit Break')"
+        )
+    with caplog.at_level(logging.INFO, logger="migration.clean_legacy_analyses"):
+        _run_cleanup(app_database)
+    logs = caplog.text
+    assert "PENDING delete_report {'analysis_id': 'invalid'" in logs
+    assert "PENDING delete_party_report {'party_analysis_id': 'party'" in logs
+    assert "PENDING delete_access count=2" in logs
+    assert "PENDING delete_creation count=1" in logs
+    assert "'old_kill_time': 105.0, 'new_kill_time': 100.0" in logs
+    assert "'player_id': 900, 'source': 'unique_name'" in logs
+    assert "report schema: replace player_name" in logs
+    assert "transaction committed" in logs
+
+
+def test_migration_logs_rollback_without_claiming_changes_committed(app_database, caplog):
+    """Mark logged pending changes as rolled back after a later failure."""
+    update_report_table(_report("invalid", determination=0))
+    update_report_table(_report("unresolved"))
+    with caplog.at_level(logging.INFO, logger="migration.clean_legacy_analyses"):
+        with pytest.raises(MigrationVerificationError):
+            _run_cleanup(app_database)
+    assert "PENDING delete_report {'analysis_id': 'invalid'" in caplog.text
+    assert "transaction rolled back; PENDING changes were not applied" in caplog.text
+    assert "transaction committed" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "ambiguous", "wrong-job", "bad-manual"], ids=["missing", "ambiguous", "wrong-job", "bad-manual"]
+)
+def test_migration_rejects_unresolved_identity_and_rolls_back(app_database, monkeypatch, case):
+    """Reject unresolved or incorrect identity mappings without deleting prior data."""
+    import migration.clean_legacy_analyses as migration
+
+    update_report_table(_report("invalid", determination=0))
+    update_report_table(_report("unresolved"))
+    with sqlite3.connect(app_database) as db:
+        if case != "missing":
+            job = "WhiteMage" if case == "wrong-job" else "Warrior"
+            db.execute(
+                "INSERT INTO encounter VALUES ('abcdefghijklmnop', 7, 93, 0, 'Boss', 100, 'Player', NULL, 1, NULL, NULL, ?, 'Tank')",
+                (job,),
+            )
+        if case == "ambiguous":
+            db.execute(
+                "INSERT INTO encounter VALUES ('abcdefghijklmnop', 7, 93, 0, 'Boss', 100, 'Player', NULL, 2, NULL, NULL, 'Warrior', 'Tank')"
+            )
+    if case == "bad-manual":
+        monkeypatch.setattr(migration, "MANUAL_PLAYER_IDS", (("abcdefghijklmnop", 7, "Player", "Warrior", 999),))
+    with pytest.raises(MigrationVerificationError, match="Unresolved or invalid player mappings"):
+        _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert {row[0] for row in db.execute("SELECT analysis_id FROM report")} == {"invalid", "unresolved"}
+        assert "player_name" in {row[1] for row in db.execute("PRAGMA table_info(report)")}
+
+
+def test_migration_rolls_back_table_rebuild_when_verification_fails(app_database, monkeypatch):
+    """Restore the original schema and earlier deletions on verification failure."""
+    import migration.clean_legacy_analyses as migration
+
+    update_report_table(_report("invalid", determination=0))
+    update_report_table(_report("valid"))
+
+    def fail_verification(_db):
+        """Simulate a failed check after rebuilding the report table."""
+        raise MigrationVerificationError("verification failed")
+
+    monkeypatch.setattr(migration, "_verify_player_ids", fail_verification)
+    with pytest.raises(MigrationVerificationError, match="verification failed"):
+        _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert {row[0] for row in db.execute("SELECT analysis_id FROM report")} == {"invalid", "valid"}
+        assert "player_name" in {row[1] for row in db.execute("PRAGMA table_info(report)")}
+
+
+def test_migration_rejects_report_indexes_before_rebuild(app_database):
+    """Avoid silently discarding an unhandled report index during the rebuild."""
+    with sqlite3.connect(app_database) as db:
+        db.execute("CREATE INDEX report_job_index ON report(job)")
+    with pytest.raises(MigrationVerificationError, match="indexes or triggers"):
+        _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT name FROM sqlite_master WHERE name = 'report_job_index'").fetchone()
 
 
 @pytest.mark.parametrize("stat", list(Stats), ids=[stat.value for stat in Stats])
@@ -142,7 +292,7 @@ def test_cleanup_removes_player_history_and_dependent_party_reports(app_database
 
 
 def test_cleanup_repairs_unambiguous_limit_break_times(app_database):
-    """Use unanimous playable-player kill times and allow repeated runs."""
+    """Use unanimous playable-player kill times."""
     with sqlite3.connect(app_database) as db:
         rows = [
             (7, 1, "Warrior", "Tank", 100.0),
@@ -154,7 +304,6 @@ def test_cleanup_repairs_unambiguous_limit_break_times(app_database):
             [(fight, time, actor, job, role) for fight, actor, job, role, time in rows],
         )
 
-    _run_cleanup(app_database)
     _run_cleanup(app_database)
 
     with sqlite3.connect(app_database) as db:
@@ -191,6 +340,24 @@ def test_cleanup_rolls_back_when_verification_fails(app_database):
         _run_cleanup(app_database)
     with sqlite3.connect(app_database) as db:
         assert db.execute("SELECT analysis_id FROM report").fetchall() == [("invalid",)]
+
+
+def test_cleanup_revalidates_retained_reports_with_domain_model(app_database):
+    """Roll back when a retained report fails the saved-analysis stat validator."""
+    update_report_table(_report("invalid", determination=0))
+    update_report_table(_report("valid"))
+    with sqlite3.connect(app_database) as db:
+        db.execute(
+            "CREATE TRIGGER corrupt_retained AFTER DELETE ON report "
+            "BEGIN UPDATE report SET determination = 0 WHERE analysis_id = 'valid'; END"
+        )
+    with pytest.raises(MigrationVerificationError, match="valid.*determination"):
+        _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT determination FROM report WHERE analysis_id = 'valid'").fetchone() == (
+            STAT_INPUTS[Stats.DETERMINATION].lower,
+        )
+        assert db.execute("SELECT analysis_id FROM report WHERE analysis_id = 'invalid'").fetchone()
 
 
 def test_cleanup_rolls_back_when_limit_break_verification_fails(app_database):

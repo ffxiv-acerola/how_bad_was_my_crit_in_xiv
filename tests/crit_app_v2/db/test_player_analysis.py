@@ -22,7 +22,7 @@ def _record(**overrides) -> player_analysis.PlayerAnalysisRecord:
         encounter_name="Encounter",
         active_dps_time=100.0,
         job="WhiteMage",
-        player_name="Player",
+        player_id=1,
         main_stat_pre_bonus=5000,
         main_stat=5050,
         main_stat_type="mind",
@@ -49,7 +49,7 @@ def _search(record: player_analysis.PlayerAnalysisRecord, **overrides):
         fight_id=record.fight_id,
         phase_id=record.phase_id,
         job=record.job,
-        player_name=record.player_name,
+        player_id=record.player_id,
         main_stat_pre_bonus=record.main_stat_pre_bonus,
         secondary_stat_pre_bonus=record.secondary_stat_pre_bonus,
         determination=record.determination,
@@ -79,6 +79,13 @@ def test_search_prior_player_analyses_reads_named_redo_flags(app_database) -> No
 
     assert _search(record) == ("analysis-id", True)
     assert _search(record, determination=1) == (None, False)
+
+
+def test_prior_search_distinguishes_player_ids(app_database) -> None:
+    """Do not reuse another player's analysis when all build inputs match."""
+    record = _record()
+    player_analysis.update_report_table(record)
+    assert _search(record, player_id=2) == (None, False)
 
 
 def test_search_prior_player_analyses_checks_tank_tenacity(app_database) -> None:
