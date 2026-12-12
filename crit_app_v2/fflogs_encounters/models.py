@@ -10,7 +10,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    computed_field,
     field_validator,
     model_validator,
 )
@@ -246,13 +245,11 @@ class EncounterUrl(BaseModel):
             )
         )
 
-    @computed_field
     @property
     def report_id(self) -> str:
         """Return the report code embedded in the URL."""
         return self._parse_report_id()
 
-    @computed_field
     @property
     def fight_id(self) -> int | Literal["last"]:
         """Return the requested fight ID embedded in the URL."""

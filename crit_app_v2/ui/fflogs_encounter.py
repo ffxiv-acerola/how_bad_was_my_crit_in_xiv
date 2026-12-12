@@ -41,11 +41,8 @@ def unsupported_encounter_message(encounter: Encounter) -> str:
 
 
 def encounter_to_store(encounter: Encounter) -> dict[str, Any]:
-    """Serialize an encounter for a ``dcc.Store``, omitting computed URL fields."""
-    return encounter.model_dump(
-        mode="json",
-        exclude={"encounter_url": {"report_id", "fight_id"}},
-    )
+    """Serialize an encounter for a ``dcc.Store``."""
+    return encounter.model_dump(mode="json")
 
 
 def phase_select_state(
