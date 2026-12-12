@@ -1,6 +1,7 @@
 """Fetch Etro gearsets and normalize their validated response data."""
 
 import re
+from decimal import ROUND_CEILING, Decimal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -21,6 +22,15 @@ from crit_app_v2.game_data.roles import ROLE_SPECS
 from crit_app_v2.game_data.stats import MAIN_STAT_SPEC, SPEED_STAT_SPEC
 
 uuid4_adapter = TypeAdapter(UUID4)
+
+
+def _remove_party_bonus(main_stat: int, party_bonus: float) -> int:
+    """Recover the original stat from Etro's rounded-down party-bonus total."""
+    return int(
+        (Decimal(main_stat) / Decimal(str(party_bonus))).to_integral_value(
+            rounding=ROUND_CEILING
+        )
+    )
 
 
 def _list_gearset(gearset_id: UUID4) -> EtroBuildResponse:
@@ -133,7 +143,9 @@ def _process_etro_stats(
     requires_tenacity = ROLE_SPECS[role].requires_tenacity
     total_params = etro_build_response.required_stats
 
-    main_stat = int(total_params[main_stat_name] / etro_build_response.party_bonus) + 1
+    main_stat = _remove_party_bonus(
+        total_params[main_stat_name], etro_build_response.party_bonus
+    )
 
     if requires_tenacity:
         tenacity = total_params["TEN"]

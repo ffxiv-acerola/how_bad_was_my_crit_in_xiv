@@ -80,6 +80,18 @@ def _response(job: str, party_bonus: float = 1.05, **stats) -> EtroBuildResponse
     )
 
 
+@pytest.mark.parametrize(
+    ("main_stat", "party_bonus", "expected"),
+    [(6000, 1.0, 6000), (6300, 1.05, 6000), (6772, 1.05, 6450), (214, 1.07, 200)],
+    ids=["no-bonus", "exact-quotient", "rounded-stat", "float-precision"],
+)
+def test_etro_main_stat_removes_party_bonus(main_stat, party_bonus, expected):
+    """Recover the unbonused main stat from Etro's rounded total."""
+    stats = _process_etro_stats(_response("PLD", party_bonus, STR=main_stat, SKS=420, TEN=622))
+
+    assert stats.main_stat == expected
+
+
 def test_tank_stats_remove_party_bonus_and_keep_tenacity():
     """Divide the party bonus out of the main stat, using SKS and keeping Tenacity for Tanks."""
     stats = _process_etro_stats(_response("PLD", STR=6772, SKS=420, TEN=622))
