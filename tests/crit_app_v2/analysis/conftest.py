@@ -3,7 +3,11 @@
 import pytest
 from pydantic import AnyHttpUrl
 
-from crit_app_v2.analysis.models import PlayerAnalysisStats, PreparedPlayerAnalysis
+from crit_app_v2.analysis.models import (
+    PlayerAnalysisInput,
+    PlayerAnalysisStats,
+    PreparedPlayerAnalysis,
+)
 from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
@@ -50,10 +54,9 @@ def prepared_analysis(role: Role, job: Job) -> PreparedPlayerAnalysis:
     )
     return PreparedPlayerAnalysis(
         encounter=encounter,
-        player=player,
+        player_input=PlayerAnalysisInput(player=player, stats=player_stats),
         phase_id=0,
         encounter_level=100,
-        stats=player_stats,
     )
 
 

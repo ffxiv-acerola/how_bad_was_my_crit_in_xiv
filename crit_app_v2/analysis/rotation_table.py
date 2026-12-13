@@ -44,8 +44,8 @@ def build_rotation_table(prepared: PreparedPlayerAnalysis) -> RotationTableResul
         Rotation table with normalized fight events and aggregated actions.
     """
     encounter = prepared.encounter
-    stats = prepared.stats
-    job = prepared.player.job
+    stats = prepared.player_input.stats
+    job = prepared.player_input.player.job
     phase_spec = ENCOUNTER_PHASES.get(encounter.encounter_id)
     phases = (
         {index: name for index, name in enumerate(phase_spec.phase_names, start=1)}
@@ -57,7 +57,7 @@ def build_rotation_table(prepared: PreparedPlayerAnalysis) -> RotationTableResul
         encounter.encounter_url.report_id,
         encounter.fight_id_resolved,
         JOB_SPECS[job].fflogs_name,
-        prepared.player.player_id,
+        prepared.player_input.player.player_id,
         stats.critical_hit,
         stats.direct_hit,
         stats.determination,
@@ -72,7 +72,7 @@ def build_rotation_table(prepared: PreparedPlayerAnalysis) -> RotationTableResul
         guaranteed_hits_by_buff_table,
         potency_table,
         phases,
-        prepared.player.pet_ids,
+        prepared.player_input.player.pet_ids,
         encounter.excluded_enemy_ids,
         stats.tenacity,
     )

@@ -49,7 +49,7 @@ def rotation_analysis(
     ValueError
         If the rotation role is unsupported.
     """
-    stats = prepared.stats
+    stats = prepared.player_input.stats
     # ffxiv_stats requires Strength for these roles even though their auto
     # attacks are excluded. Pet damage uses the separate pet_attack_power.
     match stats.role:
@@ -78,7 +78,7 @@ def rotation_analysis(
                 dh_stat=stats.direct_hit,
                 weapon_damage=stats.weapon_damage,
                 delay=stats.delay,
-                job=prepared.player.job.value,
+                job=prepared.player_input.player.job.value,
                 pet_attack_power=stats.main_stat_pre_bonus,
                 level=prepared.encounter_level,
             )
@@ -104,7 +104,7 @@ def rotation_analysis(
                 dh_stat=stats.direct_hit,
                 weapon_damage=stats.weapon_damage,
                 delay=stats.delay,
-                job=prepared.player.job.value,
+                job=prepared.player_input.player.job.value,
                 pet_attack_power=stats.main_stat_pre_bonus,
                 level=prepared.encounter_level,
             )

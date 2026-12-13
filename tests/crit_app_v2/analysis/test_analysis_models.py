@@ -1,9 +1,17 @@
 """Tests for validated models composing analysis inputs."""
 
+from dataclasses import replace
+
 import pytest
 from pydantic import AnyHttpUrl, ValidationError
 
-from crit_app_v2.analysis.models import PlayerAnalysisStats, PreparedPlayerAnalysis
+import crit_app_v2.analysis.models as analysis_models
+from crit_app_v2.analysis.models import (
+    PlayerAnalysisInput,
+    PlayerAnalysisStats,
+    PreparedPartyAnalysis,
+    PreparedPlayerAnalysis,
+)
 from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
@@ -116,13 +124,12 @@ def test_prepared_player_analysis_accepts_encounter_member() -> None:
 
     prepared = PreparedPlayerAnalysis(
         encounter=encounter,
-        player=encounter.players[0],
+        player_input=PlayerAnalysisInput(player=encounter.players[0], stats=stats),
         phase_id=0,
         encounter_level=100,
-        stats=stats,
     )
 
-    assert prepared.player.player_id == 12
+    assert prepared.player_input.player.player_id == 12
     assert prepared.encounter_level == 100
 
 
@@ -139,10 +146,9 @@ def test_prepared_player_analysis_rejects_player_outside_encounter() -> None:
     with pytest.raises(ValidationError, match="not part of this encounter"):
         PreparedPlayerAnalysis(
             encounter=encounter,
-            player=other_player,
+            player_input=PlayerAnalysisInput(player=other_player, stats=stats),
             phase_id=0,
             encounter_level=100,
-            stats=stats,
         )
 
 
@@ -156,10 +162,91 @@ def test_prepared_player_analysis_rejects_player_stats_role_mismatch() -> None:
     )
 
     with pytest.raises(ValidationError, match="job and role must match"):
-        PreparedPlayerAnalysis(
-            encounter=encounter,
-            player=encounter.players[0],
-            phase_id=0,
-            encounter_level=100,
-            stats=stats,
-        )
+        PlayerAnalysisInput(player=encounter.players[0], stats=stats)
+
+
+def _party_fixture():
+    """Create a two-player encounter with matching inputs."""
+    encounter = _encounter()
+    second = encounter.players[0].model_copy(update={"player_id": 13, "player_name": "Other"})
+    encounter = encounter.model_copy(update={"players": [encounter.players[0], second]})
+    stats = PlayerAnalysisStats(job=Job.WARRIOR, build=_validated_build(Role.TANK), party_bonus=1.01)
+    players = tuple(PlayerAnalysisInput(player=player, stats=stats) for player in encounter.players)
+    return encounter, players
+
+
+def test_prepared_party_accepts_complete_roster_with_duplicate_jobs():
+    """Match each player by identity even when jobs are repeated."""
+    encounter, players = _party_fixture()
+    prepared = PreparedPartyAnalysis(encounter=encounter, phase_id=0, encounter_level=100, players=players)
+    assert [entry.player.player_id for entry in prepared.players] == [12, 13]
+
+
+@pytest.mark.parametrize(
+    "case", ["missing", "duplicate", "foreign", "altered-player", "duplicate-roster", "empty"], ids=str
+)
+def test_prepared_party_rejects_invalid_roster_coverage(case):
+    """Require each trusted roster player exactly once, with unique identities."""
+    encounter, players = _party_fixture()
+    if case == "missing":
+        players = players[:1]
+    elif case == "duplicate":
+        players = (players[0], players[0])
+    elif case == "foreign":
+        foreign = players[1].player.model_copy(update={"player_id": 99})
+        players = (players[0], PlayerAnalysisInput(player=foreign, stats=players[1].stats))
+    elif case == "altered-player":
+        altered = players[1].player.model_copy(update={"player_name": "Altered"})
+        players = (players[0], PlayerAnalysisInput(player=altered, stats=players[1].stats))
+    elif case == "duplicate-roster":
+        encounter = encounter.model_copy(update={"players": [encounter.players[0], encounter.players[0]]})
+    else:
+        encounter = encounter.model_copy(update={"players": []})
+        players = ()
+    with pytest.raises(ValidationError):
+        PreparedPartyAnalysis(encounter=encounter, phase_id=0, encounter_level=100, players=players)
+
+
+@pytest.mark.parametrize("case", ["level", "phase", "bonus", "unsupported"], ids=str)
+@pytest.mark.parametrize("scope", ["player", "party"], ids=str)
+def test_prepared_context_rejects_inconsistent_encounter_data(case, scope):
+    """Reject incorrect level, phase, party bonus, or unsupported encounters."""
+    encounter, players = _party_fixture()
+    level, phase = 100, 0
+    if case == "level":
+        level = 90
+    elif case == "phase":
+        phase = 1
+    elif case == "bonus":
+        invalid_stats = players[0].stats.model_copy(update={"party_bonus": 1.05})
+        players = (PlayerAnalysisInput(player=players[0].player, stats=invalid_stats), *players[1:])
+    else:
+        encounter = encounter.model_copy(update={"encounter_id": -1})
+    with pytest.raises(ValidationError):
+        if scope == "player":
+            PreparedPlayerAnalysis(encounter=encounter, phase_id=phase, encounter_level=level, player_input=players[0])
+        else:
+            PreparedPartyAnalysis(encounter=encounter, phase_id=phase, encounter_level=level, players=players)
+
+
+def test_prepared_context_accepts_reached_named_phase():
+    """Allow a reached phase defined for the encounter."""
+    encounter, players = _party_fixture()
+    encounter = encounter.model_copy(update={"encounter_id": 1079, "last_phase_index": 2})
+    prepared = PreparedPartyAnalysis(encounter=encounter, phase_id=2, encounter_level=100, players=players)
+    assert prepared.phase_id == 2
+
+
+@pytest.mark.parametrize("scope", ["player", "party"], ids=["player", "party"])
+def test_prepared_context_checks_scope_specific_eligibility(monkeypatch, scope):
+    """Reject a known encounter disabled for the requested analysis scope."""
+    encounter, players = _party_fixture()
+    spec = analysis_models.get_encounter_spec(encounter.encounter_id)
+    assert spec is not None
+    disabled = replace(spec, **{f"{scope}_analyzeable": False})
+    monkeypatch.setattr(analysis_models, "get_encounter_spec", lambda _id: disabled)
+    with pytest.raises(ValidationError, match="not supported"):
+        if scope == "player":
+            PreparedPlayerAnalysis(encounter=encounter, phase_id=0, encounter_level=100, player_input=players[0])
+        else:
+            PreparedPartyAnalysis(encounter=encounter, phase_id=0, encounter_level=100, players=players)

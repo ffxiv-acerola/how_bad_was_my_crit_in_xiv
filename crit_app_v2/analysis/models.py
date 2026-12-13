@@ -2,18 +2,24 @@
 
 - Prepared: inputs assembled for a calculation, including encounter context,
   selection, and build stats.
+- ``PlayerAnalysisInput``: pairs a player with stats that match their job and role.
 - ``PreparedPlayerAnalysis``: validates the player's roster membership and
-  agreement with the selected job and role. The caller supplies the appropriate
-  phase, level, and bonus.
+  encounter context, including phase, level, and party bonus.
+- ``PreparedPartyAnalysis``: validates encounter context and requires one
+  matching player input for each member of the encounter roster.
 """
 
+from math import isclose
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.dataclasses import dataclass
 
+from crit_app_v2.analysis.player_analysis import compute_party_bonus
 from crit_app_v2.build_providers.models import ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, Job, Role
+from crit_app_v2.game_data.encounters import get_encounter_spec, get_phase_options
 
 
 class PlayerAnalysisStats(BaseModel):
@@ -108,25 +114,104 @@ class PlayerAnalysisStats(BaseModel):
         return JOB_SPECS[self.job].weapon_delay
 
 
-class PreparedPlayerAnalysis(BaseModel):
-    """Validated context ready to pass to the rotation-analysis stage."""
+@dataclass(frozen=True)
+class PlayerAnalysisInput:
+    """Pair an encounter player with that player's validated analysis stats."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
-
-    encounter: Encounter
     player: EncounterPlayer
-    phase_id: int = Field(ge=0)
-    encounter_level: int = Field(gt=0)
     stats: PlayerAnalysisStats
 
-    @model_validator(mode="after")
-    def validate_selection(self) -> "PreparedPlayerAnalysis":
-        """Ensure the selected player belongs to the validated encounter."""
-        if self.player not in self.encounter.players:
-            raise ValueError("The selected player is not part of this encounter.")
+    def __post_init__(self) -> None:
+        """Require the player's job and role to agree with the build."""
         if (
             self.player.job is not self.stats.job
             or self.player.role is not self.stats.role
         ):
             raise ValueError("The selected player's job and role must match the stats.")
+
+
+def _validate_encounter_context(
+    encounter: Encounter, phase_id: int, encounter_level: int, *, party: bool
+) -> None:
+    """Check encounter support, level, and phase for an analysis context."""
+    spec = get_encounter_spec(encounter.encounter_id)
+    if spec is None or not (
+        spec.party_analyzeable if party else spec.player_analyzeable
+    ):
+        raise ValueError("The encounter is not supported for this analysis.")
+    if encounter_level != spec.level:
+        raise ValueError("The encounter level does not match the encounter.")
+    if phase_id not in {
+        option.value
+        for option in get_phase_options(
+            encounter.encounter_id, encounter.last_phase_index
+        )
+    }:
+        raise ValueError("The selected phase is not available for this encounter.")
+
+
+def _validate_player_bonus(
+    encounter: Encounter, player_input: PlayerAnalysisInput
+) -> None:
+    """Check the player's bonus against the trusted encounter roster."""
+    if not isclose(
+        player_input.stats.party_bonus,
+        compute_party_bonus(encounter),
+        rel_tol=0,
+        abs_tol=1e-9,
+    ):
+        raise ValueError("The party bonus does not match the encounter roster.")
+
+
+class PreparedPlayerAnalysis(BaseModel):
+    """Validated encounter context and player input ready for analysis."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    encounter: Encounter
+    player_input: PlayerAnalysisInput
+    phase_id: int = Field(ge=0)
+    encounter_level: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> "PreparedPlayerAnalysis":
+        """Check the encounter context, player membership, and party bonus."""
+        _validate_encounter_context(
+            self.encounter, self.phase_id, self.encounter_level, party=False
+        )
+        if self.player_input.player not in self.encounter.players:
+            raise ValueError("The selected player is not part of this encounter.")
+        _validate_player_bonus(self.encounter, self.player_input)
+        return self
+
+
+class PreparedPartyAnalysis(BaseModel):
+    """Validated encounter context and one build for each roster player."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    encounter: Encounter
+    phase_id: int = Field(ge=0)
+    encounter_level: int = Field(gt=0)
+    players: tuple[PlayerAnalysisInput, ...]
+
+    @model_validator(mode="after")
+    def validate_party(self) -> "PreparedPartyAnalysis":
+        """Require an unambiguous roster and exactly one matching input per player."""
+        _validate_encounter_context(
+            self.encounter, self.phase_id, self.encounter_level, party=True
+        )
+        roster = self.encounter.players
+        roster_ids = [player.player_id for player in roster]
+        input_ids = [entry.player.player_id for entry in self.players]
+        if not roster or len(set(roster_ids)) != len(roster_ids):
+            raise ValueError("The encounter roster must contain unique players.")
+        if len(set(input_ids)) != len(input_ids) or set(input_ids) != set(roster_ids):
+            raise ValueError(
+                "Party inputs must include every encounter player exactly once."
+            )
+        for entry in self.players:
+            if entry.player not in roster:
+                raise ValueError("A party player does not match the encounter roster.")
+            _validate_player_bonus(self.encounter, entry)
         return self

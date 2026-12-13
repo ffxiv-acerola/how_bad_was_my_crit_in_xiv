@@ -103,7 +103,7 @@ def test_job_analysis_receives_the_prepared_stats(
     for class_name in ("Healer", "Tank", "MagicalRanged", "Melee", "PhysicalRanged"):
         monkeypatch.setattr(module, class_name, factory)
     prepared = make_prepared(role, job)
-    stats = prepared.stats
+    stats = prepared.player_input.stats
 
     rotation_analysis(prepared, pd.DataFrame(), 95.0)
 

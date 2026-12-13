@@ -5,7 +5,11 @@ import traceback
 from dataclasses import dataclass
 
 from crit_app_v2.analysis.dps_distribution import PlayerDpsDistribution
-from crit_app_v2.analysis.models import PlayerAnalysisStats, PreparedPlayerAnalysis
+from crit_app_v2.analysis.models import (
+    PlayerAnalysisInput,
+    PlayerAnalysisStats,
+    PreparedPlayerAnalysis,
+)
 from crit_app_v2.analysis.player_analysis import DISCRETIZATION_LEVEL_MAP
 from crit_app_v2.analysis.rotation_analysis import rotation_analysis
 from crit_app_v2.analysis.rotation_table import (
@@ -125,10 +129,9 @@ def prepare_saved_player_analysis(
     )
     return PreparedPlayerAnalysis(
         encounter=encounter,
-        player=player,
+        player_input=PlayerAnalysisInput(player=player, stats=stats),
         phase_id=record.phase_id,
         encounter_level=spec.level,
-        stats=stats,
     )
 
 
@@ -141,12 +144,12 @@ def _log_recompute_error(
             PlayerAnalysisErrorRecord(
                 report_id=record.report_id,
                 fight_id=record.fight_id,
-                player_id=prepared.player.player_id,
+                player_id=prepared.player_input.player.player_id,
                 encounter_id=prepared.encounter.encounter_id,
                 encounter_name=record.encounter_name,
                 phase_id=record.phase_id,
                 job=record.job,
-                player_name=prepared.player.player_name,
+                player_name=prepared.player_input.player.player_name,
                 main_stat_pre_bonus=record.main_stat_pre_bonus,
                 main_stat=record.main_stat,
                 main_stat_type=record.main_stat_type,
@@ -219,7 +222,7 @@ def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
         raise SavedPlayerAnalysisError(logged=logged) from error
     return SavedPlayerAnalysis(
         job_build=SavedJobBuild(
-            role_build=prepared.stats.build,
+            role_build=prepared.player_input.stats.build,
             job_build_url=saved_build_url(
                 record.job_build_id,
                 record.job_build_provider,
@@ -230,7 +233,7 @@ def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
         encounter_selection=SavedEncounterSelection(
             encounter=prepared.encounter,
             phase_id=prepared.phase_id,
-            player=prepared.player,
+            player=prepared.player_input.player,
         ),
         rotation=rotation,
         distribution=distribution,

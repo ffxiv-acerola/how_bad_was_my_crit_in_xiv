@@ -32,7 +32,7 @@ def test_player_encounter_and_stats_are_passed_to_the_rotation_table(captured, m
     result = build_rotation_table(prepared)
 
     args = captured.calls[0]
-    stats = prepared.stats
+    stats = prepared.player_input.stats
     assert args[0] == {"Authorization": "Bearer test"}
     assert args[1:12] == (
         "abcdefghijklmnop",
