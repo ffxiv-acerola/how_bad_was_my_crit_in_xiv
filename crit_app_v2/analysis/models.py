@@ -185,6 +185,29 @@ class PreparedPartyAnalysis(BaseModel):
     encounter_level: int = Field(gt=0)
     players: tuple[PlayerAnalysisInput, ...]
 
+    def player_analyses(self) -> tuple[PreparedPlayerAnalysis, ...]:
+        """Build each player's analysis using this party's encounter context.
+
+        Returns
+        -------
+        tuple[PreparedPlayerAnalysis, ...]
+            Player inputs in party order, with the shared encounter, phase, and level.
+
+        Raises
+        ------
+        pydantic.ValidationError
+            If the encounter is not supported for player analysis.
+        """
+        return tuple(
+            PreparedPlayerAnalysis(
+                encounter=self.encounter,
+                phase_id=self.phase_id,
+                encounter_level=self.encounter_level,
+                player_input=player,
+            )
+            for player in self.players
+        )
+
     @model_validator(mode="after")
     def validate_party(self) -> "PreparedPartyAnalysis":
         """Require an unambiguous roster and exactly one matching input per player."""

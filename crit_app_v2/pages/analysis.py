@@ -11,20 +11,21 @@ import dash
 import dash_mantine_components as dmc
 from dash import MATCH, Input, Output, State, callback, ctx, no_update
 from dash.exceptions import PreventUpdate
-from pydantic import AnyHttpUrl, ValidationError
 
 from crit_app_v2.analysis.dps_distribution import (
     PlayerDpsDistribution,
 )
-from crit_app_v2.analysis.models import (
-    PlayerAnalysisInput,
-    PlayerAnalysisStats,
-    PreparedPlayerAnalysis,
+from crit_app_v2.analysis.encounter_preparation import (
+    EncounterPreparationError,
+    prepare_encounter,
 )
 from crit_app_v2.analysis.player_analysis import (
     DISCRETIZATION_LEVEL_MAP,
-    compute_party_bonus,
-    correct_final_phase,
+)
+from crit_app_v2.analysis.preparation import (
+    PreparationError,
+    PreparationErrorCode,
+    prepare_player_analysis,
 )
 from crit_app_v2.analysis.rotation_analysis import rotation_analysis
 from crit_app_v2.analysis.rotation_table import (
@@ -55,7 +56,7 @@ from crit_app_v2.build_providers.build_reference import submitted_build_referenc
 from crit_app_v2.callbacks import gearsets as _gearset_callbacks  # noqa: F401
 from crit_app_v2.db.access import PlayerAnalysisAccess, update_access_table
 from crit_app_v2.db.analysis_blobs import save_player_analysis_blobs
-from crit_app_v2.db.encounter import load_encounter, save_encounter
+from crit_app_v2.db.encounter import save_encounter
 from crit_app_v2.db.errors import (
     PlayerAnalysisErrorRecord,
     insert_error_player_analysis,
@@ -69,7 +70,7 @@ from crit_app_v2.db.player_analysis import (
 )
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
-from crit_app_v2.fflogs_encounters.models import Encounter, EncounterUrl
+from crit_app_v2.fflogs_encounters.models import Encounter
 from crit_app_v2.game_data import (
     JOB_SPECS,
     ROLE_SPECS,
@@ -78,7 +79,6 @@ from crit_app_v2.game_data import (
     Stats,
 )
 from crit_app_v2.game_data.encounters import (
-    get_encounter_spec,
     is_player_analyzeable,
 )
 from crit_app_v2.ui.build_errors import build_error_message
@@ -612,7 +612,7 @@ def analyze_and_register_rotation(
     tenacity: int | None,
     encounter_data: dict[str, Any] | None,
     raw_fflogs_url: str | None,
-    selected_phase: str | list[str] | None,
+    selected_phase: str | None,
     selected_player_id: str | None,
     analysis_history: list[dict[str, Any]] | None = None,
     loaded_build: dict[str, Any] | None = None,
@@ -634,58 +634,15 @@ def analyze_and_register_rotation(
     if not encounter_data or not raw_fflogs_url or not raw_fflogs_url.strip():
         return no_update, "Please submit an FFLogs URL and select a player.", no_update
 
-    # Check that the encounter data stored client side still validates
     try:
-        stored_encounter = Encounter.model_validate(encounter_data)
-        input_url = EncounterUrl(build_url=AnyHttpUrl(raw_fflogs_url.strip()))
-    except (ValidationError, ValueError, TypeError):
-        return (
-            no_update,
-            "Please resubmit the FFLogs URL; the encounter changed.",
-            no_update,
+        encounter = prepare_encounter(raw_fflogs_url, encounter_data)
+    except EncounterPreparationError as error:
+        message = (
+            "Please resubmit the FFLogs URL; the encounter is unavailable."
+            if error.unavailable
+            else "Please resubmit the FFLogs URL; the encounter changed."
         )
-
-    # A successful load replaces fight=last with the resolved numeric ID.
-    # Any later URL edit may leave the selectors stale, so require a resubmit.
-    stored_url_fight = stored_encounter.encounter_url.fight_id
-    if (
-        not isinstance(stored_url_fight, int)
-        or stored_url_fight != stored_encounter.fight_id_resolved
-        or input_url.report_id != stored_encounter.encounter_url.report_id
-        or input_url.fight_id != stored_encounter.fight_id_resolved
-    ):
-        return (
-            no_update,
-            "Please resubmit the FFLogs URL; the encounter changed.",
-            no_update,
-        )
-
-    # At this point all of the client-side data is likely unchanged
-    # and is valid encounter information which should have been saved to the DB.
-    # Try to load the encounter information from DB once everything checks out
-    try:
-        encounter = load_encounter(
-            stored_encounter.encounter_url.report_id,
-            stored_encounter.fight_id_resolved,
-        )
-    except (ValidationError, ValueError):
-        logger.exception(
-            "Unable to load stored encounter %s fight %s",
-            stored_encounter.encounter_url.report_id,
-            stored_encounter.fight_id_resolved,
-        )
-        return (
-            no_update,
-            "Please resubmit the FFLogs URL; the encounter is unavailable.",
-            no_update,
-        )
-
-    if encounter is None:
-        return (
-            no_update,
-            "Please resubmit the FFLogs URL; the encounter is unavailable.",
-            no_update,
-        )
+        return no_update, message, no_update
 
     # Validate player selection
     try:
@@ -694,82 +651,34 @@ def analyze_and_register_rotation(
     except (ValueError, TypeError):
         return no_update, "Please select a player in the selected role.", no_update
 
-    player = next(
-        (person for person in encounter.players if person.player_id == player_id), None
-    )
-    if player is None or player.role is not role:
-        return no_update, "Please select a player in the selected role.", no_update
-
-    if isinstance(selected_phase, list):
-        selected_phase = selected_phase[0] if selected_phase else None
     try:
-        phase_id = int(selected_phase) if selected_phase is not None else 0
-    except (TypeError, ValueError):
-        return no_update, "Select a valid fight phase.", no_update
-
-    # Ensure phase information is correct
-    if phase_id < 0:
-        return no_update, "Select a valid fight phase.", no_update
-    phase_id = correct_final_phase(phase_id, encounter.last_phase_index)
-
-    # Server-side validation on the job build stats
-    try:
-        stats = PlayerAnalysisStats.model_validate(
+        prepared_analysis = prepare_player_analysis(
+            encounter,
+            player_id,
+            role,
+            selected_phase,
             {
-                "job": player.job,
-                "build": {
-                    "role": role,
-                    "stats": {
-                        "main_stat": main_stat_pre_bonus,
-                        "determination": determination,
-                        "speed_stat": speed_stat,
-                        "critical_hit": critical_hit,
-                        "direct_hit": direct_hit,
-                        "weapon_damage": weapon_damage,
-                        "tenacity": tenacity
-                        if ROLE_SPECS[role].requires_tenacity
-                        else None,
-                    },
-                },
-                "party_bonus": compute_party_bonus(encounter),
-            }
+                Stats.MAIN_STAT: main_stat_pre_bonus,
+                Stats.DETERMINATION: determination,
+                Stats.SPEED_STAT: speed_stat,
+                Stats.CRITICAL_HIT: critical_hit,
+                Stats.DIRECT_HIT: direct_hit,
+                Stats.WEAPON_DAMAGE: weapon_damage,
+                Stats.TENACITY: tenacity,
+            },
         )
-    except ValidationError:
-        return (
-            no_update,
-            "The selected role and job stats are invalid. Review the build.",
-            no_update,
-        )
-
-    # Encounter validation
-    encounter_spec = get_encounter_spec(encounter.encounter_id)
-    if encounter_spec is None:
-        return (
-            no_update,
-            "Please resubmit the FFLogs URL; the encounter is unavailable.",
-            no_update,
-        )
-    try:
-        prepared_analysis = PreparedPlayerAnalysis(
-            encounter=encounter,
-            player_input=PlayerAnalysisInput(player=player, stats=stats),
-            phase_id=phase_id,
-            encounter_level=encounter_spec.level,
-        )
-    except ValidationError as error:
-        if any(item["type"] == "unavailable_phase" for item in error.errors()):
-            return no_update, "Select a valid fight phase.", no_update
-        if any(item["type"] == "unsupported_encounter" for item in error.errors()):
-            return (
-                no_update,
-                "Please resubmit the FFLogs URL; the encounter is unavailable.",
-                no_update,
-            )
-        return (
-            no_update,
-            "The selected player and encounter data are inconsistent.",
-            no_update,
-        )
+    except PreparationError as error:
+        messages = {
+            PreparationErrorCode.PLAYER: "Please select a player in the selected role.",
+            PreparationErrorCode.PHASE: "Select a valid fight phase.",
+            PreparationErrorCode.BUILD: "The selected role and job stats are invalid. Review the build.",
+            PreparationErrorCode.ENCOUNTER: "Please resubmit the FFLogs URL; the encounter is unavailable.",
+            PreparationErrorCode.INCONSISTENT: "The selected player and encounter data are inconsistent.",
+        }
+        return no_update, messages[error.code], no_update
+    player = prepared_analysis.player_input.player
+    stats = prepared_analysis.player_input.stats
+    phase_id = prepared_analysis.phase_id
 
     build_reference = submitted_build_reference(
         loaded_build, selected_build_index, stats.build

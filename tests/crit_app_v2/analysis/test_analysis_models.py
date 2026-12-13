@@ -182,6 +182,29 @@ def test_prepared_party_accepts_complete_roster_with_duplicate_jobs():
     assert [entry.player.player_id for entry in prepared.players] == [12, 13]
 
 
+def test_party_player_analyses_inherit_shared_context():
+    """Supply every player with the party encounter, phase, and level."""
+    encounter, players = _party_fixture()
+    encounter = encounter.model_copy(update={"encounter_id": 1079, "last_phase_index": 2})
+    party = PreparedPartyAnalysis(encounter=encounter, phase_id=2, encounter_level=100, players=players)
+    results = party.player_analyses()
+    assert [result.player_input for result in results] == list(players)
+    assert all(
+        result.encounter == encounter and result.phase_id == 2 and result.encounter_level == 100 for result in results
+    )
+
+
+def test_party_player_analyses_rejects_encounter_without_player_support(monkeypatch):
+    """Propagate player eligibility errors when a party encounter cannot be analyzed individually."""
+    encounter, players = _party_fixture()
+    spec = analysis_models.get_encounter_spec(encounter.encounter_id)
+    assert spec is not None
+    monkeypatch.setattr(analysis_models, "get_encounter_spec", lambda _id: replace(spec, player_analyzeable=False))
+    party = PreparedPartyAnalysis(encounter=encounter, phase_id=0, encounter_level=100, players=players)
+    with pytest.raises(ValidationError, match="not supported"):
+        party.player_analyses()
+
+
 @pytest.mark.parametrize(
     "case", ["missing", "duplicate", "foreign", "altered-player", "duplicate-roster", "empty"], ids=str
 )

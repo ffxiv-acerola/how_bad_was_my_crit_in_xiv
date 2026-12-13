@@ -101,7 +101,7 @@ def test_analysis_callback_completes_rotation_and_persists_result(
 ) -> None:
     """Save a new result or redirect when a concurrent request saved it first."""
     encounter = _encounter()
-    monkeypatch.setattr("crit_app_v2.pages.analysis.load_encounter", lambda _report, _fight: encounter)
+    monkeypatch.setattr("crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _report, _fight: encounter)
     prior_searches: list[tuple] = []
 
     def search_prior(*args):
@@ -195,7 +195,7 @@ def test_analysis_callback_completes_rotation_and_persists_result(
 def test_analysis_callback_redirects_to_existing_analysis(monkeypatch, needs_recalculation) -> None:
     """Redirect to an existing matching analysis even when it needs recomputation."""
     encounter = _encounter()
-    monkeypatch.setattr("crit_app_v2.pages.analysis.load_encounter", lambda _report, _fight: encounter)
+    monkeypatch.setattr("crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _report, _fight: encounter)
     monkeypatch.setattr(
         "crit_app_v2.pages.analysis.search_prior_player_analyses",
         lambda *_args: ("prior-id", needs_recalculation),
@@ -208,7 +208,7 @@ def test_analysis_callback_rejects_stale_fflogs_url(monkeypatch) -> None:
     """Require a URL resubmit when the input no longer matches the loaded fight."""
     encounter = _encounter()
     monkeypatch.setattr(
-        "crit_app_v2.pages.analysis.load_encounter",
+        "crit_app_v2.analysis.encounter_preparation.load_encounter",
         lambda *_args: pytest.fail("stale URL should be rejected before database access"),
     )
 

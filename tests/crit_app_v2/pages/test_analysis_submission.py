@@ -73,7 +73,7 @@ def _submit(**overrides):
 def stored_encounter(monkeypatch):
     """Serve the trusted encounter from the database layer."""
     encounter = _encounter()
-    monkeypatch.setattr(analysis, "load_encounter", lambda _report, _fight: encounter)
+    monkeypatch.setattr("crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _report, _fight: encounter)
     return encounter
 
 
@@ -133,7 +133,7 @@ def test_unavailable_server_encounter_is_rejected(monkeypatch, no_prior_work, fa
             raise failure
         return None
 
-    monkeypatch.setattr(analysis, "load_encounter", load)
+    monkeypatch.setattr("crit_app_v2.analysis.encounter_preparation.load_encounter", load)
 
     assert _submit() == (dash.no_update, UNAVAILABLE, dash.no_update)
     if failure is not None:
@@ -144,7 +144,9 @@ def test_unavailable_server_encounter_is_rejected(monkeypatch, no_prior_work, fa
 
 def test_unsupported_encounter_is_rejected(monkeypatch, no_prior_work):
     """Reject encounters that are not player-analyzeable."""
-    monkeypatch.setattr(analysis, "load_encounter", lambda _r, _f: _encounter(encounter_id=-1))
+    monkeypatch.setattr(
+        "crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _r, _f: _encounter(encounter_id=-1)
+    )
 
     assert _submit() == (dash.no_update, UNAVAILABLE, dash.no_update)
 
@@ -172,7 +174,9 @@ def test_malformed_phase_is_rejected(phase, stored_encounter, no_prior_work):
 
 def test_phase_not_offered_for_the_encounter_is_rejected(monkeypatch, no_prior_work):
     """Reject a phase when the encounter has no unreached-phase information to clamp it."""
-    monkeypatch.setattr(analysis, "load_encounter", lambda _r, _f: _encounter(last_phase_index=None))
+    monkeypatch.setattr(
+        "crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _r, _f: _encounter(last_phase_index=None)
+    )
 
     assert _submit(selected_phase="3") == (dash.no_update, BAD_PHASE, dash.no_update)
 
@@ -182,7 +186,7 @@ def test_phase_beyond_the_last_reached_phase_is_clamped(monkeypatch, stored_enco
     searches = []
     monkeypatch.setattr(analysis, "search_prior_player_analyses", lambda *a: searches.append(a) or ("prior", False))
 
-    assert _submit(selected_phase=["5"]) == ("/analysis/prior", "", dash.no_update)
+    assert _submit(selected_phase="5") == ("/analysis/prior", "", dash.no_update)
     assert searches[0][2] == 0
 
 
