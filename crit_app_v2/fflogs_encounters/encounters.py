@@ -174,7 +174,7 @@ def _query_encounter_info(
                     player_name=pl.name,
                     player_server=pl.server,
                     player_id=pl.id,
-                    pet_ids=pet_ids,
+                    pet_ids=tuple(pet_ids) if pet_ids else None,
                     job=job,
                     role=JOB_SPECS[job].role,
                 )
@@ -188,8 +188,10 @@ def _query_encounter_info(
             encounter_name=encounter.name,
             last_phase_index=encounter.last_phase,
             kill_time=kill_time,
-            excluded_enemy_ids=excluded_enemy_ids,
-            players=players,
+            excluded_enemy_ids=tuple(excluded_enemy_ids)
+            if excluded_enemy_ids
+            else None,
+            players=tuple(players),
             limit_break=limit_break,
         )
     except ValidationError as error:

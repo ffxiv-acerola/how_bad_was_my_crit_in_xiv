@@ -132,13 +132,16 @@ def test_players_are_ordered_by_role_group_and_given_their_job_role(respond):
         )
     )
 
-    players = encounters._query_encounter_info(URL, 7).players
+    encounter = encounters._query_encounter_info(URL, 7)
+    players = encounter.players
 
     assert [(p.player_id, p.role) for p in players] == [
         (4, Role.HEALER),
         (3, Role.TANK),
         (5, Role.MAGICAL_RANGED),
     ]
+    assert all(player.pet_ids is None for player in players)
+    assert encounter.excluded_enemy_ids is None
 
 
 def test_pets_are_assigned_to_their_owners_and_null_entries_ignored(respond):
@@ -159,8 +162,8 @@ def test_pets_are_assigned_to_their_owners_and_null_entries_ignored(respond):
 
     players = {p.player_id: p for p in encounters._query_encounter_info(URL, 7).players}
 
-    assert players[3].pet_ids == [100]
-    assert players[4].pet_ids == [101]
+    assert players[3].pet_ids == (100,)
+    assert players[4].pet_ids == (101,)
 
 
 def test_excluded_enemy_actor_ids_are_resolved_from_game_ids(respond):
@@ -174,7 +177,7 @@ def test_excluded_enemy_actor_ids_are_resolved_from_game_ids(respond):
         )
     )
 
-    assert encounters._query_encounter_info(URL, 7).excluded_enemy_ids == [55]
+    assert encounters._query_encounter_info(URL, 7).excluded_enemy_ids == (55,)
 
 
 def test_unknown_job_is_an_unexpected_response(respond):

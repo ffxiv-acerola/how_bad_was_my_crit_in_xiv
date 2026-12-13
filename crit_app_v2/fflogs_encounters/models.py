@@ -268,16 +268,20 @@ class EncounterUrl(BaseModel):
 class EncounterPlayer(BaseModel):
     """Participant information associated with an encounter."""
 
+    model_config = ConfigDict(frozen=True)
+
     player_name: str
     player_server: str
     player_id: int
-    pet_ids: list[int] | None
+    pet_ids: tuple[int, ...] | None
     job: Job
     role: Role
 
 
 class LimitBreakActor(BaseModel):
     """Non-playable FFLogs limit break actor, using legacy storage identifiers."""
+
+    model_config = ConfigDict(frozen=True)
 
     player_name: Literal["Limit Break"] = "Limit Break"
     player_server: None = None
@@ -289,22 +293,24 @@ class LimitBreakActor(BaseModel):
 class Encounter(BaseModel):
     """Normalized FFLogs encounter data and its participant records."""
 
+    model_config = ConfigDict(frozen=True)
+
     encounter_url: EncounterUrl
     fight_id_resolved: int
     encounter_id: int
     encounter_name: str  # not concerning ourselves with localization
     last_phase_index: int | None  # >=0
     kill_time: float  # >= 0
-    excluded_enemy_ids: list[int] | None
+    excluded_enemy_ids: tuple[int, ...] | None
 
-    players: list[EncounterPlayer]
+    players: tuple[EncounterPlayer, ...]
     limit_break: LimitBreakActor | None
 
     @field_validator("players")
     @classmethod
     def validate_player_count(
-        cls, players: list[EncounterPlayer]
-    ) -> list[EncounterPlayer]:
+        cls, players: tuple[EncounterPlayer, ...]
+    ) -> tuple[EncounterPlayer, ...]:
         """Reject rosters containing more than eight playable characters."""
         if len(players) > 8:
             raise PydanticCustomError(

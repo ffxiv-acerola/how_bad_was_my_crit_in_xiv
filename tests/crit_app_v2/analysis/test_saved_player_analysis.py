@@ -270,16 +270,15 @@ def test_saved_analysis_uses_recorded_bonus_after_roster_refresh(
     """Recompute with the saved bonus when the refreshed roster has another role."""
     encounter = load_encounter("abcdefghijklmnop", 7)
     assert encounter is not None
-    encounter.players.append(
-        EncounterPlayer(
-            player_name="Healer",
-            player_server="Server",
-            player_id=13,
-            pet_ids=[],
-            job=Job.WHITE_MAGE,
-            role=Role.HEALER,
-        )
+    healer = EncounterPlayer(
+        player_name="Healer",
+        player_server="Server",
+        player_id=13,
+        pet_ids=[],
+        job=Job.WHITE_MAGE,
+        role=Role.HEALER,
     )
+    encounter = encounter.model_copy(update={"players": (*encounter.players, healer)})
     save_encounter(encounter)
     _set_flags(1, 1)
     prepared_inputs = []

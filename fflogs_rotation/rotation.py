@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 import pandas as pd
 
 from fflogs_rotation.actions import ActionTable
@@ -43,8 +45,8 @@ class RotationTable(ActionTable):
         guaranteed_hits_by_buff_table: pd.DataFrame,
         potency_table: pd.DataFrame,
         encounter_phases,
-        pet_ids: list[int] | None = None,
-        excluded_enemy_ids: list[int] | None = None,
+        pet_ids: Sequence[int] | None = None,
+        excluded_enemy_ids: Sequence[int] | None = None,
         tenacity: int | None = None,
         debug: bool = False,
     ) -> None:
@@ -69,7 +71,7 @@ class RotationTable(ActionTable):
             guaranteed_hits_by_action_table: DataFrame mapping actions to hit types
             guaranteed_hits_by_buff_table: DataFrame mapping buffs to hit types
             potency_table: DataFrame mapping actions to potencies
-            pet_ids: Optional list of pet actor IDs
+            pet_ids: Optional sequence of pet actor IDs
             excluded_enemy_ids: Target IDs of enemies to exclude from rotation_df.
             debug: Enable debug logging
 

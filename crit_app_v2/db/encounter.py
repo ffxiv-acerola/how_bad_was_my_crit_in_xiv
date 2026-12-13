@@ -15,13 +15,13 @@ from crit_app_v2.fflogs_encounters.models import (
 )
 
 
-def _id_list_to_db(value: list[int] | None) -> str | None:
-    """Serialize an optional ID list as JSON for the encounter table."""
-    return json.dumps(value) if value is not None else None
+def _id_list_to_db(value: Sequence[int] | None) -> str | None:
+    """Serialize IDs as JSON, storing empty collections as SQL NULL."""
+    return json.dumps(value) if value else None
 
 
-def _id_list_from_db(value: str | None) -> list[int] | None:
-    """Parse an ID list, including legacy double-encoded JSON."""
+def _id_list_from_db(value: str | None) -> tuple[int, ...] | None:
+    """Decode stored IDs as an immutable tuple, or None when empty."""
     if value is None:
         return None
     try:
@@ -34,7 +34,7 @@ def _id_list_from_db(value: str | None) -> list[int] | None:
         return None
     if not isinstance(parsed, list) or any(type(item) is not int for item in parsed):
         raise ValueError("Stored encounter IDs must be a list of integers.")
-    return parsed
+    return tuple(parsed) if parsed else None
 
 
 def encounter_to_db_rows(encounter: Encounter) -> list[tuple[Any, ...]]:
@@ -226,7 +226,7 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
         last_phase_index=first_row["last_phase_index"],
         kill_time=first_row["kill_time"],
         excluded_enemy_ids=excluded_enemy_ids,
-        players=players,
+        players=tuple(players),
         limit_break=limit_break,
     )
 
@@ -299,5 +299,9 @@ def get_party_analysis_calculation_info(
     encounter_id = rows[0][0]
     limit_break_ids = [row[2] for row in rows if row[1] == "LimitBreak"]
     limit_break_id = limit_break_ids[0] if limit_break_ids else None
-    pet_ids = {row[2]: _id_list_from_db(row[3]) for row in rows}
+    # Preserve the list-based contract of this legacy query.
+    pet_ids: dict[int, list[int] | None] = {}
+    for row in rows:
+        ids = _id_list_from_db(row[3])
+        pet_ids[row[2]] = list(ids) if ids is not None else None
     return encounter_id, limit_break_id, pet_ids

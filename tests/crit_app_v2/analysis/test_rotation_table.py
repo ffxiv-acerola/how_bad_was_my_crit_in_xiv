@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from crit_app_v2.analysis import rotation_table
+from crit_app_v2.analysis.models import PlayerAnalysisInput
 from crit_app_v2.analysis.rotation_table import build_rotation_table
 from crit_app_v2.game_data import Job, Role
 from crit_app_v2.game_data.encounters import ENCOUNTER_PHASES
@@ -47,7 +48,7 @@ def test_player_encounter_and_stats_are_passed_to_the_rotation_table(captured, m
         100,
         0,
     )
-    assert args[-4:] == ({}, [], [], stats.tenacity)
+    assert args[-4:] == ({}, (), (), stats.tenacity)
     assert result.rotation_df is captured.state.rotation_df
 
 
@@ -69,3 +70,25 @@ def test_missing_rotation_actions_raise(captured, make_prepared):
 
     with pytest.raises(ValueError, match="No rotation actions"):
         build_rotation_table(make_prepared(Role.TANK, Job.WARRIOR))
+
+
+@pytest.mark.parametrize(
+    ("pet_ids", "excluded_ids"),
+    [(None, None), ((10, 11), (20, 21))],
+    ids=["no-ids", "populated-ids"],
+)
+def test_rotation_receives_normalized_encounter_ids(captured, make_prepared, pet_ids, excluded_ids):
+    """Pass absent or populated immutable encounter IDs into rotation analysis."""
+    prepared = make_prepared(Role.TANK, Job.WARRIOR)
+    player = prepared.player_input.player.model_copy(update={"pet_ids": pet_ids})
+    encounter = prepared.encounter.model_copy(update={"players": (player,), "excluded_enemy_ids": excluded_ids})
+    prepared = prepared.model_copy(
+        update={
+            "encounter": encounter,
+            "player_input": PlayerAnalysisInput(player=player, stats=prepared.player_input.stats),
+        }
+    )
+
+    build_rotation_table(prepared)
+
+    assert captured.calls[0][-3:-1] == (pet_ids, excluded_ids)

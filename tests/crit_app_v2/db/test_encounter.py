@@ -137,7 +137,7 @@ def test_saving_encounter_replaces_a_stale_roster(monkeypatch, tmp_path: Path) -
 def test_limit_break_round_trips_and_is_removed_with_stale_roster(app_database) -> None:
     """Store the non-playable actor separately and remove it when absent on refresh."""
     original = _encounter([_player(10, Job.WARRIOR, Role.TANK)])
-    original.limit_break = LimitBreakActor(player_id=99)
+    original = original.model_copy(update={"limit_break": LimitBreakActor(player_id=99)})
 
     save_encounter(original)
     loaded = load_encounter("abcdefghijklmnop", 7)
@@ -157,7 +157,7 @@ def test_limit_break_round_trips_and_is_removed_with_stale_roster(app_database) 
     assert get_party_analysis_calculation_info("abcdefghijklmnop", 7) == (93, 99, {10: [1010], 99: None})
     assert [row["player_id"] for row in get_player_analysis_job_records("abcdefghijklmnop", 7)] == [10]
 
-    original.limit_break = None
+    original = original.model_copy(update={"limit_break": None})
     save_encounter(original)
     loaded = load_encounter("abcdefghijklmnop", 7)
     assert loaded is not None
@@ -203,7 +203,7 @@ def test_load_rejects_invalid_limit_break_rows(app_database, second_job) -> None
 def test_load_rejects_limit_break_with_pets(app_database) -> None:
     """Reject stored pet IDs for the non-playable limit break actor."""
     encounter = _encounter([_player(1, Job.WARRIOR, Role.TANK)])
-    encounter.limit_break = LimitBreakActor(player_id=99)
+    encounter = encounter.model_copy(update={"limit_break": LimitBreakActor(player_id=99)})
     save_encounter(encounter)
     with connection.get_connection() as db:
         db.execute("UPDATE encounter SET pet_ids = '[101]' WHERE player_id = 99")

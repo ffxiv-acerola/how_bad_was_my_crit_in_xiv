@@ -1,4 +1,5 @@
 import warnings
+from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
@@ -53,8 +54,8 @@ class ActionTable(BuffQuery):
         guaranteed_hits_by_action_table: pd.DataFrame,
         guaranteed_hits_by_buff_table: pd.DataFrame,
         encounter_phases,
-        pet_ids: list[int] | None = None,
-        excluded_enemy_ids: list[int] | None = None,
+        pet_ids: Sequence[int] | None = None,
+        excluded_enemy_ids: Sequence[int] | None = None,
         tenacity: int | None = None,
         debug: bool = False,
     ) -> None:

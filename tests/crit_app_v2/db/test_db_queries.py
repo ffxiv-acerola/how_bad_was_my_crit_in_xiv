@@ -87,8 +87,8 @@ def saved_party(app_database):
 
 @pytest.mark.parametrize(
     ("stored", "expected"),
-    [(None, None), ("null", None), ("[]", []), ("[1, 2]", [1, 2]), ('"[1, 2]"', [1, 2])],
-    ids=["sql-null", "json-null", "empty", "ids", "legacy-double-encoded"],
+    [(None, None), ("null", None), ("[]", None), ('"[]"', None), ("[1, 2]", (1, 2)), ('"[1, 2]"', (1, 2))],
+    ids=["sql-null", "json-null", "empty", "legacy-empty", "ids", "legacy-double-encoded"],
 )
 def test_stored_id_lists_are_parsed(stored, expected):
     """Parse the JSON ID lists stored with an encounter."""
@@ -133,7 +133,27 @@ def test_load_encounter_compares_decoded_legacy_exclusions(app_database):
     loaded = load_encounter(REPORT, 7)
 
     assert loaded is not None
-    assert loaded.excluded_enemy_ids == [55]
+    assert loaded.excluded_enemy_ids == (55,)
+
+
+def test_empty_legacy_ids_and_null_round_trip_as_none(app_database):
+    """Load empty legacy ID arrays and NULL consistently across roster rows."""
+    save_encounter(_encounter())
+    with connection.get_connection() as db:
+        assert all(
+            pet_ids is None and excluded_ids is None
+            for pet_ids, excluded_ids in db.execute("SELECT pet_ids, excluded_enemy_ids FROM encounter")
+        )
+        db.execute("UPDATE encounter SET pet_ids = '[]', excluded_enemy_ids = '[]'")
+        db.execute("UPDATE encounter SET excluded_enemy_ids = NULL WHERE player_id = 1")
+
+    loaded = load_encounter(REPORT, 7)
+    assert loaded is not None
+    assert loaded.excluded_enemy_ids is None
+    assert all(player.pet_ids is None for player in loaded.players)
+
+    save_encounter(loaded)
+    assert load_encounter(REPORT, 7) == loaded
 
 
 def test_load_encounter_rejects_different_decoded_exclusions(app_database):
@@ -178,7 +198,7 @@ def test_party_calculation_info_maps_players_to_pets_and_finds_limit_break(saved
     encounter_id, limit_break_id, pets = get_party_analysis_calculation_info(REPORT, 7)
 
     assert (encounter_id, limit_break_id) == (93, 99)
-    assert pets[4] == [104] and pets[1] == []
+    assert pets[4] == [104] and pets[1] is None
 
 
 def test_party_calculation_info_for_an_unknown_fight(app_database):

@@ -86,7 +86,7 @@ class BuildUrl(BaseModel):
 class RoleBuildStatsModel(BaseModel):
     """Complete role-level stat values associated with a build."""
 
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, frozen=True)
 
     main_stat: int
     determination: int
