@@ -90,6 +90,11 @@ but domain code must not depend on UI modules.
 Use Pydantic v2 models at boundaries where raw form, external API, or database
 data becomes trusted application data.
 
+- Validate each business rule at the earliest appropriate domain boundary and
+  avoid repeating it later in the same trusted workflow. Live draft validation
+  may repeat a rule to provide immediate feedback; always validate submitted
+  browser values again on the server against trusted data before analysis.
+
 - Keep a complete domain model strict: required stats should not become
   optional merely because a Dash form begins blank.
 - Validate a complete model at submit/analysis boundaries. Re-validate raw

@@ -13,7 +13,7 @@ from pydantic import AnyHttpUrl
 
 from crit_app_v2.analysis import saved_player_analysis as saved
 from crit_app_v2.db import analysis_blobs, connection
-from crit_app_v2.db.encounter import save_encounter
+from crit_app_v2.db.encounter import load_encounter, save_encounter
 from crit_app_v2.db.player_analysis import (
     PlayerAnalysisRecord,
     load_player_analysis_record,
@@ -262,6 +262,40 @@ def test_same_named_saved_players_resolve_by_id(saved_database: Path) -> None:
     record = load_player_analysis_record("saved-id")
     assert record is not None
     assert saved.prepare_saved_player_analysis(record).player_input.player.player_id == 12
+
+
+def test_saved_analysis_uses_recorded_bonus_after_roster_refresh(
+    saved_database: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recompute with the saved bonus when the refreshed roster has another role."""
+    encounter = load_encounter("abcdefghijklmnop", 7)
+    assert encounter is not None
+    encounter.players.append(
+        EncounterPlayer(
+            player_name="Healer",
+            player_server="Server",
+            player_id=13,
+            pet_ids=[],
+            job=Job.WHITE_MAGE,
+            role=Role.HEALER,
+        )
+    )
+    save_encounter(encounter)
+    _set_flags(1, 1)
+    prepared_inputs = []
+
+    def build_rotation(prepared):
+        prepared_inputs.append(prepared)
+        return _rotation("recomputed")
+
+    monkeypatch.setattr(saved, "build_rotation_table", build_rotation)
+    monkeypatch.setattr(saved, "rotation_analysis", lambda *_args, **_kwargs: _job_result())
+
+    result = saved.load_saved_player_analysis("saved-id")
+
+    assert result is not None
+    assert prepared_inputs[0].player_input.stats.party_bonus == 1.01
+    assert prepared_inputs[0].player_input.stats.main_stat == 4040
 
 
 @pytest.mark.parametrize(

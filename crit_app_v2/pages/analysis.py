@@ -79,7 +79,6 @@ from crit_app_v2.game_data import (
 )
 from crit_app_v2.game_data.encounters import (
     get_encounter_spec,
-    get_phase_options,
     is_player_analyzeable,
 )
 from crit_app_v2.ui.build_errors import build_error_message
@@ -681,7 +680,7 @@ def analyze_and_register_rotation(
             no_update,
         )
 
-    if encounter is None or not is_player_analyzeable(encounter.encounter_id):
+    if encounter is None:
         return (
             no_update,
             "Please resubmit the FFLogs URL; the encounter is unavailable.",
@@ -712,14 +711,6 @@ def analyze_and_register_rotation(
     if phase_id < 0:
         return no_update, "Select a valid fight phase.", no_update
     phase_id = correct_final_phase(phase_id, encounter.last_phase_index)
-    allowed_phases = {
-        option.value
-        for option in get_phase_options(
-            encounter.encounter_id, encounter.last_phase_index
-        )
-    }
-    if phase_id not in allowed_phases:
-        return no_update, "Select a valid fight phase.", no_update
 
     # Server-side validation on the job build stats
     try:
@@ -755,7 +746,7 @@ def analyze_and_register_rotation(
     if encounter_spec is None:
         return (
             no_update,
-            "This encounter is not supported for player analysis.",
+            "Please resubmit the FFLogs URL; the encounter is unavailable.",
             no_update,
         )
     try:
@@ -765,7 +756,15 @@ def analyze_and_register_rotation(
             phase_id=phase_id,
             encounter_level=encounter_spec.level,
         )
-    except ValidationError:
+    except ValidationError as error:
+        if any(item["type"] == "unavailable_phase" for item in error.errors()):
+            return no_update, "Select a valid fight phase.", no_update
+        if any(item["type"] == "unsupported_encounter" for item in error.errors()):
+            return (
+                no_update,
+                "Please resubmit the FFLogs URL; the encounter is unavailable.",
+                no_update,
+            )
         return (
             no_update,
             "The selected player and encounter data are inconsistent.",

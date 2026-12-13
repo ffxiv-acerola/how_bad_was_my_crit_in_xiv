@@ -207,19 +207,16 @@ def test_prepared_party_rejects_invalid_roster_coverage(case):
         PreparedPartyAnalysis(encounter=encounter, phase_id=0, encounter_level=100, players=players)
 
 
-@pytest.mark.parametrize("case", ["level", "phase", "bonus", "unsupported"], ids=str)
+@pytest.mark.parametrize("case", ["level", "phase", "unsupported"], ids=str)
 @pytest.mark.parametrize("scope", ["player", "party"], ids=str)
 def test_prepared_context_rejects_inconsistent_encounter_data(case, scope):
-    """Reject incorrect level, phase, party bonus, or unsupported encounters."""
+    """Reject incorrect level, phase, or unsupported encounters."""
     encounter, players = _party_fixture()
     level, phase = 100, 0
     if case == "level":
         level = 90
     elif case == "phase":
         phase = 1
-    elif case == "bonus":
-        invalid_stats = players[0].stats.model_copy(update={"party_bonus": 1.05})
-        players = (PlayerAnalysisInput(player=players[0].player, stats=invalid_stats), *players[1:])
     else:
         encounter = encounter.model_copy(update={"encounter_id": -1})
     with pytest.raises(ValidationError):

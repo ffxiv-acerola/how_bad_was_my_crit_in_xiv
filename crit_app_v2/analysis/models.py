@@ -4,18 +4,17 @@
   selection, and build stats.
 - ``PlayerAnalysisInput``: pairs a player with stats that match their job and role.
 - ``PreparedPlayerAnalysis``: validates the player's roster membership and
-  encounter context, including phase, level, and party bonus.
+  encounter context, including phase and level.
 - ``PreparedPartyAnalysis``: validates encounter context and requires one
   matching player input for each member of the encounter roster.
 """
 
-from math import isclose
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.dataclasses import dataclass
+from pydantic_core import PydanticCustomError
 
-from crit_app_v2.analysis.player_analysis import compute_party_bonus
 from crit_app_v2.build_providers.models import ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, Job, Role
@@ -138,7 +137,9 @@ def _validate_encounter_context(
     if spec is None or not (
         spec.party_analyzeable if party else spec.player_analyzeable
     ):
-        raise ValueError("The encounter is not supported for this analysis.")
+        raise PydanticCustomError(
+            "unsupported_encounter", "The encounter is not supported for this analysis."
+        )
     if encounter_level != spec.level:
         raise ValueError("The encounter level does not match the encounter.")
     if phase_id not in {
@@ -147,20 +148,10 @@ def _validate_encounter_context(
             encounter.encounter_id, encounter.last_phase_index
         )
     }:
-        raise ValueError("The selected phase is not available for this encounter.")
-
-
-def _validate_player_bonus(
-    encounter: Encounter, player_input: PlayerAnalysisInput
-) -> None:
-    """Check the player's bonus against the trusted encounter roster."""
-    if not isclose(
-        player_input.stats.party_bonus,
-        compute_party_bonus(encounter),
-        rel_tol=0,
-        abs_tol=1e-9,
-    ):
-        raise ValueError("The party bonus does not match the encounter roster.")
+        raise PydanticCustomError(
+            "unavailable_phase",
+            "The selected phase is not available for this encounter.",
+        )
 
 
 class PreparedPlayerAnalysis(BaseModel):
@@ -175,13 +166,12 @@ class PreparedPlayerAnalysis(BaseModel):
 
     @model_validator(mode="after")
     def validate_selection(self) -> "PreparedPlayerAnalysis":
-        """Check the encounter context, player membership, and party bonus."""
+        """Check the encounter context and player membership."""
         _validate_encounter_context(
             self.encounter, self.phase_id, self.encounter_level, party=False
         )
         if self.player_input.player not in self.encounter.players:
             raise ValueError("The selected player is not part of this encounter.")
-        _validate_player_bonus(self.encounter, self.player_input)
         return self
 
 
@@ -213,5 +203,4 @@ class PreparedPartyAnalysis(BaseModel):
         for entry in self.players:
             if entry.player not in roster:
                 raise ValueError("A party player does not match the encounter roster.")
-            _validate_player_bonus(self.encounter, entry)
         return self
