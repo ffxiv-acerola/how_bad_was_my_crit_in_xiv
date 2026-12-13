@@ -15,17 +15,6 @@ from crit_app_v2.build_providers.models import ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, Job, Role
 
-_CASTER_HEALER_STRENGTH = {
-    Job.BLACK_MAGE: 194,
-    Job.SUMMONER: 370,
-    Job.RED_MAGE: 226,
-    Job.PICTOMANCER: 194,
-    Job.WHITE_MAGE: 214,
-    Job.SCHOLAR: 395,
-    Job.ASTROLOGIAN: 219,
-    Job.SAGE: 263,
-}
-
 
 class PlayerAnalysisStats(BaseModel):
     """Analysis metadata composed with a validated role build."""
@@ -99,25 +88,18 @@ class PlayerAnalysisStats(BaseModel):
         """Return the unmodified secondary stat used by the job model."""
         if self.role is Role.TANK:
             return self.build.stats.tenacity
-        return _CASTER_HEALER_STRENGTH.get(self.job)
+        return None
 
     @property
     def secondary_stat(self) -> int | None:
-        """Return the secondary stat after the party bonus where applicable."""
-        secondary_stat = self.secondary_stat_pre_bonus
-        if secondary_stat is None:
-            return None
-        if self.role in (Role.HEALER, Role.MAGICAL_RANGED):
-            return int(secondary_stat * self.party_bonus)
-        return secondary_stat
+        """Return Tenacity without a party bonus when it applies."""
+        return self.secondary_stat_pre_bonus
 
     @property
     def secondary_stat_type(self) -> str | None:
         """Return the secondary-stat name used by the selected role."""
         if self.role is Role.TANK:
             return "tenacity"
-        if self.role in (Role.HEALER, Role.MAGICAL_RANGED):
-            return "strength"
         return None
 
     @property

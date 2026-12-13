@@ -50,11 +50,13 @@ def rotation_analysis(
         If the rotation role is unsupported.
     """
     stats = prepared.stats
+    # ffxiv_stats requires Strength for these roles even though their auto
+    # attacks are excluded. Pet damage uses the separate pet_attack_power.
     match stats.role:
         case Role.HEALER:
             job_analysis = Healer(
                 mind=stats.main_stat,
-                strength=stats.secondary_stat or 0,
+                strength=0,
                 det=stats.determination,
                 spell_speed=stats.speed_stat,
                 crit_stat=stats.critical_hit,
@@ -83,7 +85,7 @@ def rotation_analysis(
         case Role.MAGICAL_RANGED:
             job_analysis = MagicalRanged(
                 intelligence=stats.main_stat,
-                strength=stats.secondary_stat or 0,
+                strength=0,
                 det=stats.determination,
                 spell_speed=stats.speed_stat,
                 crit_stat=stats.critical_hit,

@@ -215,7 +215,7 @@ records into typed models at the persistence boundary.
 ### Encounter data and player analysis
 
 FFLogs responses are normalized into `fflogs_encounters.models.Encounter` and
-`EncounterPersonnel` on the server. Browser stores are presentation state, not a
+`EncounterPlayer` on the server. Browser stores are presentation state, not a
 trusted source for encounter roster, job, role, pets, or excluded enemies.
 
 - On a successful player-analyzeable encounter load, persist the validated
@@ -229,6 +229,29 @@ trusted source for encounter roster, job, role, pets, or excluded enemies.
 - Prepare player analysis through `analysis.models.PreparedPlayerAnalysis`
   before rotation analysis. Keep rotation calculations in domain code and row
   mapping in the persistence layer; callbacks orchestrate these operations.
+
+### V1 to V2 Migration
+
+- At cutover, flag every retained v1 player analysis to redo both its rotation
+  and DPS distribution, and flag retained party analyses for recomputation.
+  This is a migration requirement, not a guarantee provided by the current
+  cleanup scripts. Do not load legacy rotation or distribution blobs as v2
+  results; rebuild them before clearing their respective flags.
+- `migration/clean_legacy_analyses.py` cleans the legacy database in a verified
+  transaction: it removes invalid-stat player analyses and dependent parties,
+  repairs reviewed encounter data, and maps legacy player names to player IDs.
+  Ambiguous or inconsistent mappings abort and roll back the migration.
+- The cleanup retains valid report data and analysis IDs; legacy non-tank
+  secondary Strength values may remain in those rows and are ignored when
+  reconstructing builds and matching analyses. New v2 analyses do not need them.
+- The cleanup rebuilds `report` with player IDs and nullable build-reference
+  fields. `migration/add_build_references.py` upgrades an existing v2 report
+  schema with nullable URL and selected-index fields. Neither can recover a
+  XIVGear set index that v1 did not persist.
+- Browser-local gearsets and analysis history have separate legacy readers.
+  Gearset migration validates records against v2 rules and skips invalid ones;
+  legacy browser stores remain untouched. Keep the database migration and its
+  tests under `migration/` and `tests/migration/` aligned with the cutover plan.
 
 ## Implementation Practice
 

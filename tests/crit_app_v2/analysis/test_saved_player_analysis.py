@@ -249,7 +249,7 @@ def test_saved_healer_ignores_legacy_strength_as_tenacity(saved_database: Path) 
     assert record is not None
     prepared = saved.prepare_saved_player_analysis(record)
     assert prepared.stats.tenacity is None
-    assert prepared.stats.secondary_stat_pre_bonus == 214
+    assert prepared.stats.secondary_stat_pre_bonus is None
 
 
 def test_same_named_saved_players_resolve_by_id(saved_database: Path) -> None:

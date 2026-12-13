@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, Mapping
 
-from crit_app_v2.game_data import STAT_INPUTS, Role, Stats
+from crit_app_v2.game_data import STAT_INPUTS, Role, Stats, required_stats
 
 FormStatValue = int | Literal[""] | None
 REQUIRED_VALUE_ERROR = "Please enter a value."
@@ -64,7 +64,7 @@ def _stat_validator(
         Validity and any range error to display for the statistic.
     """
     # Ignore hidden Tenacity values for non-Tanks, including stale UI state.
-    if stat_to_validate is Stats.TENACITY and role is not Role.TANK:
+    if stat_to_validate not in required_stats(role):
         return StatValidation(is_valid=True, error=None)
 
     if stat_value == "":
@@ -72,7 +72,7 @@ def _stat_validator(
 
     if stat_value is not None:
         stat_range = STAT_INPUTS[stat_to_validate]
-        is_valid = stat_range.lower <= stat_value <= stat_range.upper
+        is_valid = stat_range.contains(stat_value)
         error = None
         if not is_valid:
             error = (
@@ -112,7 +112,7 @@ def validate_job_stats_form(
 
     errors = {stat: result.error for stat, result in stat_results.items()}
     if (
-        role_value is Role.TANK
+        Stats.TENACITY in required_stats(role_value)
         and stats[Stats.TENACITY] is None
         and all(
             result.is_valid

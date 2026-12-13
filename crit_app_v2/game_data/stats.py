@@ -50,6 +50,21 @@ class StatInput:
     lower: int
     upper: int
 
+    def contains(self, value: int) -> bool:
+        """Return whether a value lies within the inclusive input limits.
+
+        Parameters
+        ----------
+        value
+            Numeric stat value to check.
+
+        Returns
+        -------
+        bool
+            Whether the value is within the inclusive limits.
+        """
+        return self.lower <= value <= self.upper
+
     def placeholder_text(self) -> str:
         """Format the inclusive stat range for an input placeholder.
 

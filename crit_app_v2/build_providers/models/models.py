@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict
 from pydantic.functional_validators import model_validator
 
-from crit_app_v2.game_data import STAT_INPUTS, Role, Stats
+from crit_app_v2.game_data import STAT_INPUTS, Role, Stats, required_stats
 
 
 class BuildProvider(StrEnum):
@@ -128,7 +128,7 @@ class ValidatedRoleBuild(BaseModel):
             Stats.DIRECT_HIT: self.stats.direct_hit,
             Stats.WEAPON_DAMAGE: self.stats.weapon_damage,
         }
-        if self.role is Role.TANK:
+        if Stats.TENACITY in required_stats(self.role):
             if self.stats.tenacity is None:
                 raise ValueError("Tanks require a Tenacity value.")
             values[Stats.TENACITY] = self.stats.tenacity
@@ -137,7 +137,7 @@ class ValidatedRoleBuild(BaseModel):
 
         for stat, value in values.items():
             limits = STAT_INPUTS[stat]
-            if not limits.lower <= value <= limits.upper:
+            if not limits.contains(value):
                 raise ValueError(
                     f"{stat.value} must be between {limits.lower} and {limits.upper}."
                 )

@@ -16,7 +16,7 @@ from .patches import (
     patch_times_ko,
 )
 from .region import WORLD_REGIONS, PatchRegion, Region, ServerRegion, world_to_region
-from .roles import ROLE_SPECS, Role, RoleSpec
+from .roles import ROLE_SPECS, Role, RoleSpec, required_stats
 from .stats import (
     MAIN_STAT_SPEC,
     SPEED_STAT_SPEC,
@@ -62,4 +62,5 @@ __all__ = [
     "patch_times_global",
     "patch_times_ko",
     "world_to_region",
+    "required_stats",
 ]

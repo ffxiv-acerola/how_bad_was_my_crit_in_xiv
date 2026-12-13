@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from crit_app_v2.game_data.stats import SpeedStats
+from crit_app_v2.game_data.stats import SpeedStats, Stats
 
 
 class Role(StrEnum):
@@ -70,3 +70,22 @@ ROLE_SPECS = {
         requires_tenacity=False,
     ),
 }
+
+
+def required_stats(role: Role) -> frozenset[Stats]:
+    """Return the common build stats and role-specific required stats.
+
+    Parameters
+    ----------
+    role
+        Combat role whose stat requirements are requested.
+
+    Returns
+    -------
+    frozenset[Stats]
+        Required build stats, including Tenacity when applicable.
+    """
+    stats = set(Stats) - {Stats.TENACITY}
+    if ROLE_SPECS[role].requires_tenacity:
+        stats.add(Stats.TENACITY)
+    return frozenset(stats)

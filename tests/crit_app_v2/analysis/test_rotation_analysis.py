@@ -79,12 +79,14 @@ _MAIN_STAT_KWARG = {
     ("role", "job"),
     [
         (Role.HEALER, Job.WHITE_MAGE),
+        (Role.HEALER, Job.SCHOLAR),
         (Role.TANK, Job.WARRIOR),
         (Role.MAGICAL_RANGED, Job.BLACK_MAGE),
+        (Role.MAGICAL_RANGED, Job.SUMMONER),
         (Role.MELEE, Job.DRAGOON),
         (Role.PHYSICAL_RANGED, Job.BARD),
     ],
-    ids=["healer", "tank", "magical-ranged", "melee", "physical-ranged"],
+    ids=["healer", "scholar", "tank", "magical-ranged", "summoner", "melee", "physical-ranged"],
 )
 def test_job_analysis_receives_the_prepared_stats(
     monkeypatch: pytest.MonkeyPatch, make_prepared, role: Role, job: Job

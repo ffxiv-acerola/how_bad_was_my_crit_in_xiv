@@ -1247,9 +1247,6 @@ class ActionTable(BuffQuery):
                 self.phase,
             )
             self.actions_df = self.job_specifics.apply_blm_buffs(self.actions_df)
-            self.actions_df = self.actions_df[
-                self.actions_df["ability_name"] != "Attack"
-            ]
 
         elif self.job == "Summoner":
             self.estimate_ground_effect_multiplier(
@@ -1373,8 +1370,9 @@ class ActionTable(BuffQuery):
         else:
             self.job_specifics = None
 
-        # Filter out Auto Attacks for casters
+        # Filter out auto attacks for casters and healers.
         if self.job in (
+            "BlackMage",
             "Pictomancer",
             "RedMage",
             "Summoner",

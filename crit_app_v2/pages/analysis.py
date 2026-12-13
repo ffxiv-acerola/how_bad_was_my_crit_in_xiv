@@ -731,7 +731,9 @@ def analyze_and_register_rotation(
                         "critical_hit": critical_hit,
                         "direct_hit": direct_hit,
                         "weapon_damage": weapon_damage,
-                        "tenacity": tenacity if role is Role.TANK else None,
+                        "tenacity": tenacity
+                        if ROLE_SPECS[role].requires_tenacity
+                        else None,
                     },
                 },
                 "party_bonus": compute_party_bonus(encounter),
@@ -793,7 +795,9 @@ def analyze_and_register_rotation(
             saved_record.player_id,
             saved_record.job,
             saved_record.main_stat_pre_bonus,
-            saved_record.secondary_stat_pre_bonus,
+            saved_record.secondary_stat_pre_bonus
+            if ROLE_SPECS[role].requires_tenacity
+            else None,
             saved_record.determination,
             saved_record.speed,
             saved_record.critical_hit,

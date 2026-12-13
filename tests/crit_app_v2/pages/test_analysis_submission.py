@@ -259,6 +259,38 @@ def test_saved_analysis_reuses_its_persisted_build_reference(monkeypatch, stored
     assert searches[0][-4:] == ("xivgear.app", "https://xivgear.app/?page=sheet", None, 2)
 
 
+def test_saved_healer_reference_ignores_legacy_strength(monkeypatch, stored_encounter):
+    """Preserve a saved provider reference when the old row contains Strength."""
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(
+        report_id=REPORT,
+        fight_id=7,
+        phase_id=0,
+        player_id=13,
+        job="WhiteMage",
+        main_stat_pre_bonus=4000,
+        secondary_stat_pre_bonus=214,
+        determination=1500,
+        speed=400,
+        critical_hit=2000,
+        direct_hit=1000,
+        weapon_damage=100,
+        delay=3.44,
+        job_build_provider="xivgear.app",
+        job_build_url="https://xivgear.app/?page=sheet",
+        job_build_id=None,
+        job_build_index=2,
+    )
+    monkeypatch.setattr(analysis, "load_player_analysis_record", lambda _: record)
+    searches = []
+    monkeypatch.setattr(
+        analysis, "search_prior_player_analyses", lambda *args: searches.append(args) or ("prior", False)
+    )
+    _submit(saved_analysis_id="prior", selected_role=Role.HEALER.value, selected_player_id="13")
+    assert searches[0][-4:] == ("xivgear.app", "https://xivgear.app/?page=sheet", None, 2)
+
+
 @pytest.mark.parametrize(
     "change", ["stats", "player", "loaded-build"], ids=["edited-stats", "different-player", "loaded-internal-build"]
 )

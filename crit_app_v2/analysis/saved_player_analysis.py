@@ -32,7 +32,7 @@ from crit_app_v2.db.player_analysis import (
     unflag_report_recompute,
 )
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
-from crit_app_v2.game_data import JOB_SPECS, Role
+from crit_app_v2.game_data import JOB_SPECS, ROLE_SPECS
 from crit_app_v2.game_data.encounters import get_encounter_spec
 
 logger = logging.getLogger(__name__)
@@ -117,7 +117,7 @@ def prepare_saved_player_analysis(
                     "direct_hit": record.direct_hit,
                     "weapon_damage": record.weapon_damage,
                     "tenacity": record.secondary_stat_pre_bonus
-                    if player.role is Role.TANK
+                    if ROLE_SPECS[player.role].requires_tenacity
                     else None,
                 },
             },
