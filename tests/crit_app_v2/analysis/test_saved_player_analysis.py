@@ -20,7 +20,7 @@ from crit_app_v2.db.player_analysis import (
     update_report_table,
 )
 from crit_app_v2.db.schema import create_tables
-from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel, EncounterUrl
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer, EncounterUrl
 from crit_app_v2.game_data import Job, Role
 from crit_app_v2.game_data.encounters import get_encounter_spec
 
@@ -66,7 +66,7 @@ def saved_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         kill_time=100,
         excluded_enemy_ids=[],
         players=[
-            EncounterPersonnel(
+            EncounterPlayer(
                 player_name="Player", player_server="Server", player_id=12, pet_ids=[], job=Job.WARRIOR, role=Role.TANK
             )
         ],

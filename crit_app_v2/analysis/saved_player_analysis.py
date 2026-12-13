@@ -31,7 +31,7 @@ from crit_app_v2.db.player_analysis import (
     unflag_redo_rotation,
     unflag_report_recompute,
 )
-from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, Role
 from crit_app_v2.game_data.encounters import get_encounter_spec
 
@@ -63,7 +63,7 @@ class SavedEncounterSelection:
 
     encounter: Encounter
     phase_id: int
-    player: EncounterPersonnel
+    player: EncounterPlayer
 
 
 @dataclass(frozen=True)

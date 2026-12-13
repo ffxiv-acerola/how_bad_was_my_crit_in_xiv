@@ -9,9 +9,9 @@ from pydantic import AnyHttpUrl
 from crit_app_v2.db.connection import get_connection
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
-    EncounterPersonnel,
+    EncounterPlayer,
     EncounterUrl,
-    LimitBreakPersonnel,
+    LimitBreakActor,
 )
 
 
@@ -52,9 +52,9 @@ def encounter_to_db_rows(encounter: Encounter) -> list[tuple[Any, ...]]:
     """
     report_id = encounter.encounter_url.report_id
     fight_id = encounter.fight_id_resolved
-    personnel: list[EncounterPersonnel | LimitBreakPersonnel] = list(encounter.players)
+    actors: list[EncounterPlayer | LimitBreakActor] = list(encounter.players)
     if encounter.limit_break is not None:
-        personnel.append(encounter.limit_break)
+        actors.append(encounter.limit_break)
     return [
         (
             report_id,
@@ -67,13 +67,13 @@ def encounter_to_db_rows(encounter: Encounter) -> list[tuple[Any, ...]]:
             player.player_server,
             player.player_id,
             _id_list_to_db(player.pet_ids)
-            if isinstance(player, EncounterPersonnel)
+            if isinstance(player, EncounterPlayer)
             else None,
             _id_list_to_db(encounter.excluded_enemy_ids),
             str(player.job),
             str(player.role),
         )
-        for player in personnel
+        for player in actors
     ]
 
 
@@ -192,7 +192,7 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
     ):
         raise ValueError("Stored encounter rows disagree about fight metadata.")
 
-    personnel: list[EncounterPersonnel] = []
+    players: list[EncounterPlayer] = []
     limit_break = None
     for row in rows:
         actor_data = {
@@ -210,9 +210,9 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
                 )
             if actor_data.pop("pet_ids"):
                 raise ValueError("Stored limit break actor cannot have pets.")
-            limit_break = LimitBreakPersonnel.model_validate(actor_data)
+            limit_break = LimitBreakActor.model_validate(actor_data)
         else:
-            personnel.append(EncounterPersonnel.model_validate(actor_data))
+            players.append(EncounterPlayer.model_validate(actor_data))
     encounter_url = EncounterUrl(
         build_url=AnyHttpUrl(
             f"https://www.fflogs.com/reports/{report_id}?fight={fight_id}"
@@ -226,7 +226,7 @@ def load_encounter(report_id: str, fight_id: int) -> Encounter | None:
         last_phase_index=first_row["last_phase_index"],
         kill_time=first_row["kill_time"],
         excluded_enemy_ids=excluded_enemy_ids,
-        players=personnel,
+        players=players,
         limit_break=limit_break,
     )
 

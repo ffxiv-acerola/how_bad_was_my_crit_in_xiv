@@ -18,14 +18,14 @@ from crit_app_v2.db.encounter import (
 from crit_app_v2.db.schema import create_tables
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
-    EncounterPersonnel,
+    EncounterPlayer,
     EncounterUrl,
-    LimitBreakPersonnel,
+    LimitBreakActor,
 )
 from crit_app_v2.game_data import Job, Role
 
 
-def _encounter(players: list[EncounterPersonnel]) -> Encounter:
+def _encounter(players: list[EncounterPlayer]) -> Encounter:
     """Build a small validated encounter for persistence tests."""
     return Encounter(
         encounter_url=EncounterUrl(build_url=AnyHttpUrl("https://de.fflogs.com/reports/abcdefghijklmnop?fight=7")),
@@ -40,9 +40,9 @@ def _encounter(players: list[EncounterPersonnel]) -> Encounter:
     )
 
 
-def _player(player_id: int, job: Job, role: Role) -> EncounterPersonnel:
+def _player(player_id: int, job: Job, role: Role) -> EncounterPlayer:
     """Build one player record for an encounter fixture."""
-    return EncounterPersonnel(
+    return EncounterPlayer(
         player_name=f"Player {player_id}",
         player_server="Test Server",
         player_id=player_id,
@@ -137,7 +137,7 @@ def test_saving_encounter_replaces_a_stale_roster(monkeypatch, tmp_path: Path) -
 def test_limit_break_round_trips_and_is_removed_with_stale_roster(app_database) -> None:
     """Store the non-playable actor separately and remove it when absent on refresh."""
     original = _encounter([_player(10, Job.WARRIOR, Role.TANK)])
-    original.limit_break = LimitBreakPersonnel(player_id=99)
+    original.limit_break = LimitBreakActor(player_id=99)
 
     save_encounter(original)
     loaded = load_encounter("abcdefghijklmnop", 7)
@@ -175,7 +175,7 @@ def test_loads_legacy_limit_break_row(app_database) -> None:
         )
     loaded = load_encounter("abcdefghijklmnop", 7)
     assert loaded is not None
-    assert loaded.limit_break == LimitBreakPersonnel(player_id=99)
+    assert loaded.limit_break == LimitBreakActor(player_id=99)
     assert len(loaded.players) == 1
 
 
@@ -203,7 +203,7 @@ def test_load_rejects_invalid_limit_break_rows(app_database, second_job) -> None
 def test_load_rejects_limit_break_with_pets(app_database) -> None:
     """Reject stored pet IDs for the non-playable limit break actor."""
     encounter = _encounter([_player(1, Job.WARRIOR, Role.TANK)])
-    encounter.limit_break = LimitBreakPersonnel(player_id=99)
+    encounter.limit_break = LimitBreakActor(player_id=99)
     save_encounter(encounter)
     with connection.get_connection() as db:
         db.execute("UPDATE encounter SET pet_ids = '[101]' WHERE player_id = 99")

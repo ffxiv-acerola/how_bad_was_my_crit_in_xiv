@@ -11,7 +11,7 @@ from crit_app_v2.db.encounter import (
     load_encounter,
     save_encounter,
 )
-from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel, EncounterUrl
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer, EncounterUrl
 from crit_app_v2.game_data import Job, Role
 
 REPORT = "abcdefghijklmnop"
@@ -35,7 +35,7 @@ def _encounter(*, pets: dict[int, list[int]] | None = None, excluded: list[int] 
         kill_time=120.5,
         excluded_enemy_ids=excluded or [],
         players=[
-            EncounterPersonnel(
+            EncounterPlayer(
                 player_name=name, player_server="S", player_id=pid, pet_ids=pets.get(pid, []), job=job, role=role
             )
             for name, pid, job, role in PLAYERS

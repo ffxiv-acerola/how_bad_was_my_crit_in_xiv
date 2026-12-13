@@ -6,7 +6,7 @@ from pydantic import AnyHttpUrl
 from crit_app_v2.analysis.player_analysis import compute_party_bonus, correct_final_phase
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
-    EncounterPersonnel,
+    EncounterPlayer,
     EncounterUrl,
 )
 from crit_app_v2.game_data import Job, Role
@@ -22,7 +22,7 @@ def _encounter(roles: list[Role]) -> Encounter:
         Role.MAGICAL_RANGED: Job.BLACK_MAGE,
     }
     players = [
-        EncounterPersonnel(
+        EncounterPlayer(
             player_name=f"Player {index}",
             player_server="Test Server",
             player_id=index,

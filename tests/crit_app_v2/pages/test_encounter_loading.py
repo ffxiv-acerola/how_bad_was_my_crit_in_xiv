@@ -7,7 +7,7 @@ import pytest
 from pydantic import AnyHttpUrl
 
 from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
-from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel, EncounterUrl
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer, EncounterUrl
 from crit_app_v2.game_data import Job, Role
 from crit_app_v2.ui.fflogs_encounter import encounter_to_store
 from crit_app_v2.ui.fflogs_errors import fflogs_error_message
@@ -27,7 +27,7 @@ def _encounter(encounter_id: int = 93) -> Encounter:
         kill_time=100,
         excluded_enemy_ids=[],
         players=[
-            EncounterPersonnel(
+            EncounterPlayer(
                 player_name="Tank", player_server="S", player_id=12, pet_ids=[], job=Job.WARRIOR, role=Role.TANK
             )
         ],

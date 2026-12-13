@@ -6,7 +6,7 @@ import dash_mantine_components as dmc
 from dash import dcc
 from dash_iconify import DashIconify
 
-from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, Role
 from crit_app_v2.game_data.encounters import get_phase_options
 
@@ -54,7 +54,7 @@ def phase_select_state(
     return data, "0", _VISIBLE if len(options) > 1 else _HIDDEN
 
 
-def _player_radio(player: EncounterPersonnel, selected_role: Role) -> dmc.Radio:
+def _player_radio(player: EncounterPlayer, selected_role: Role) -> dmc.Radio:
     """Create a radio for a player, disabled outside the selected role."""
     glyph = JOB_SPECS[player.job].icon_glyph
     label = dmc.Group(

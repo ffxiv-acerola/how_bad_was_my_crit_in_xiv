@@ -9,7 +9,7 @@ from pydantic import AnyHttpUrl
 
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
-    EncounterPersonnel,
+    EncounterPlayer,
     EncounterUrl,
 )
 from crit_app_v2.game_data import Job, Role
@@ -37,10 +37,10 @@ def _encounter(url: str = URL, encounter_id: int = 93, last_phase_index: int | N
         kill_time=100,
         excluded_enemy_ids=[],
         players=[
-            EncounterPersonnel(
+            EncounterPlayer(
                 player_name="Tank", player_server="S", player_id=12, pet_ids=[], job=Job.WARRIOR, role=Role.TANK
             ),
-            EncounterPersonnel(
+            EncounterPlayer(
                 player_name="Healer", player_server="S", player_id=13, pet_ids=[], job=Job.WHITE_MAGE, role=Role.HEALER
             ),
         ],

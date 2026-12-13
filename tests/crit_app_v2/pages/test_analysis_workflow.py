@@ -18,7 +18,7 @@ from crit_app_v2.analysis_history import history_from_storage
 from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
-    EncounterPersonnel,
+    EncounterPlayer,
     EncounterUrl,
 )
 from crit_app_v2.game_data import Job, Role
@@ -45,7 +45,7 @@ def _encounter() -> Encounter:
         kill_time=100,
         excluded_enemy_ids=[],
         players=[
-            EncounterPersonnel(
+            EncounterPlayer(
                 player_name="Player",
                 player_server="Test Server",
                 player_id=12,

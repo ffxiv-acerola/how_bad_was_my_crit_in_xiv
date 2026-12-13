@@ -8,12 +8,12 @@ from crit_app_v2.fflogs_encounters.client import query_report
 from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
-    EncounterPersonnel,
+    EncounterPlayer,
     EncounterUrl,
     FFLogsEncounterReport,
     FFLogsLimitBreakEntry,
     FFLogsReportFightData,
-    LimitBreakPersonnel,
+    LimitBreakActor,
 )
 from crit_app_v2.game_data import JOB_SPECS
 from crit_app_v2.game_data.encounters import get_excluded_enemy_ids
@@ -116,7 +116,7 @@ def _query_encounter_info(
         raise FFLogsError(FFLogsErrorCategory.NO_FIGHTS)
 
     encounter = report_data.fights[0]
-    players = report_data.player_details
+    player_details = report_data.player_details
     limit_break_entries = [
         entry
         for entry in report_data.damage_entries
@@ -136,7 +136,7 @@ def _query_encounter_info(
                 FFLogsErrorCategory.UNEXPECTED_RESPONSE,
                 detail="FFLogs returned an invalid limit break actor.",
             ) from error
-        limit_break = LimitBreakPersonnel(player_id=entry.id)
+        limit_break = LimitBreakActor(player_id=entry.id)
 
     enemy_npcs = [npc for npc in encounter.enemy_npcs or [] if npc is not None]
     friendly_pets = [pet for pet in encounter.friendly_pets or [] if pet is not None]
@@ -153,8 +153,8 @@ def _query_encounter_info(
         else encounter.end_time - encounter.start_time
     ) / 1000
 
-    personnel_list: list[EncounterPersonnel] = []
-    for pl_role in (players.healers, players.tanks, players.dps):
+    players: list[EncounterPlayer] = []
+    for pl_role in (player_details.healers, player_details.tanks, player_details.dps):
         for pl in pl_role or []:
             try:
                 job = Job(pl.job)
@@ -169,8 +169,8 @@ def _query_encounter_info(
                 for pet in friendly_pets
                 if pet.id is not None and pet.pet_owner == pl.id
             ]
-            personnel_list.append(
-                EncounterPersonnel(
+            players.append(
+                EncounterPlayer(
                     player_name=pl.name,
                     player_server=pl.server,
                     player_id=pl.id,
@@ -189,7 +189,7 @@ def _query_encounter_info(
             last_phase_index=encounter.last_phase,
             kill_time=kill_time,
             excluded_enemy_ids=excluded_enemy_ids,
-            players=personnel_list,
+            players=players,
             limit_break=limit_break,
         )
     except ValidationError as error:

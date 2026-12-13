@@ -7,7 +7,7 @@ from crit_app_v2.analysis.models import PlayerAnalysisStats, PreparedPlayerAnaly
 from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
-    EncounterPersonnel,
+    EncounterPlayer,
     EncounterUrl,
 )
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
@@ -29,7 +29,7 @@ def _validated_build(role: Role) -> ValidatedRoleBuild:
 
 def _encounter() -> Encounter:
     """Build an encounter fixture with one Tank player."""
-    player = EncounterPersonnel(
+    player = EncounterPlayer(
         player_name="Player",
         player_server="Test Server",
         player_id=12,

@@ -1,11 +1,18 @@
-"""Validated models used to prepare player and party analysis inputs."""
+"""Validated models used to prepare analysis inputs.
+
+- Prepared: inputs assembled for a calculation, including encounter context,
+  selection, and build stats.
+- ``PreparedPlayerAnalysis``: validates the player's roster membership and
+  agreement with the selected job and role. The caller supplies the appropriate
+  phase, level, and bonus.
+"""
 
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from crit_app_v2.build_providers.models import ValidatedRoleBuild
-from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPersonnel
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, Job, Role
 
 _CASTER_HEALER_STRENGTH = {
@@ -125,7 +132,7 @@ class PreparedPlayerAnalysis(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
 
     encounter: Encounter
-    player: EncounterPersonnel
+    player: EncounterPlayer
     phase_id: int = Field(ge=0)
     encounter_level: int = Field(gt=0)
     stats: PlayerAnalysisStats

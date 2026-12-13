@@ -1,4 +1,13 @@
-"""Validated URL and encounter data models for FFLogs reports."""
+"""Validated URL and encounter data models for FFLogs reports.
+
+- Party: the group of playable characters in an encounter.
+- Player: one playable character in the party.
+- Actor: an FFLogs participant, including players and non-player entities such
+  as pets and Limit Break.
+
+``Encounter`` stores players and the Limit Break actor separately, with pet IDs
+associated with their player.
+"""
 
 from enum import StrEnum
 from typing import Literal, Self
@@ -256,7 +265,7 @@ class EncounterUrl(BaseModel):
         return self._parse_fight_id()
 
 
-class EncounterPersonnel(BaseModel):
+class EncounterPlayer(BaseModel):
     """Participant information associated with an encounter."""
 
     player_name: str
@@ -267,7 +276,7 @@ class EncounterPersonnel(BaseModel):
     role: Role
 
 
-class LimitBreakPersonnel(BaseModel):
+class LimitBreakActor(BaseModel):
     """Non-playable FFLogs limit break actor, using legacy storage identifiers."""
 
     player_name: Literal["Limit Break"] = "Limit Break"
@@ -288,14 +297,14 @@ class Encounter(BaseModel):
     kill_time: float  # >= 0
     excluded_enemy_ids: list[int] | None
 
-    players: list[EncounterPersonnel]
-    limit_break: LimitBreakPersonnel | None
+    players: list[EncounterPlayer]
+    limit_break: LimitBreakActor | None
 
     @field_validator("players")
     @classmethod
     def validate_player_count(
-        cls, players: list[EncounterPersonnel]
-    ) -> list[EncounterPersonnel]:
+        cls, players: list[EncounterPlayer]
+    ) -> list[EncounterPlayer]:
         """Reject rosters containing more than eight playable characters."""
         if len(players) > 8:
             raise PydanticCustomError(
@@ -304,12 +313,12 @@ class Encounter(BaseModel):
             )
         return players
 
-    def players_by_role(self) -> dict[Role, list[EncounterPersonnel]]:
+    def players_by_role(self) -> dict[Role, list[EncounterPlayer]]:
         """Group players by role in a deterministic order.
 
         Returns
         -------
-        dict[Role, list[EncounterPersonnel]]
+        dict[Role, list[EncounterPlayer]]
             Every role in ``Role`` order, including empty ones, with players
             sorted by FFLogs player ID.
         """
