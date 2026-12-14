@@ -203,6 +203,8 @@ def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server
     page.locator("#party-fflogs-url").fill(LOG_URL.replace("fight=7", "fight=8"))
     page.locator("#party-fflogs-url-button").click()
     builds = page.locator("#party-job-builds")
+    first_player = builds.get_by_role("button", name=re.compile("Browser Tester"))
+    expect(first_player).to_contain_text("Incomplete")
     expect(builds.get_by_role("heading")).to_have_text(
         ["Job builds", "Tank", "Healer", "Melee", "Physical Ranged", "Magical Ranged"]
     )
@@ -220,8 +222,35 @@ def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server
     expect(melee_stats.nth(1)).to_have_value("4,100")
     melee_stats.nth(0).fill("1")
     expect(builds.get_by_text(re.compile("main_stat must be between"))).to_be_visible()
+    expect(first_player).to_contain_text("Needs attention")
     melee_stats.nth(0).fill("4000")
     expect(builds.get_by_text(re.compile("main_stat must be between"))).to_have_count(0)
+    expect(first_player).to_contain_text("Incomplete")
+
+
+def test_party_build_toggle_expands_and_collapses_all(browser_server, checked_page: Page) -> None:
+    """Toggle every role and reflect individual changes in the button label."""
+    page = checked_page
+    page.goto(f"{browser_server}/party_analysis")
+    page.locator("#party-fflogs-url").fill(LOG_URL.replace("fight=7", "fight=8"))
+    page.locator("#party-fflogs-url-button").click()
+    builds = page.locator("#party-job-builds")
+    toggle = builds.get_by_role("button", name="Expand all")
+    expect(toggle).to_be_visible()
+    toggle.click()
+    controls = builds.get_by_role("button", name=re.compile("Tester"))
+    expect(controls).to_have_count(6)
+    for control in controls.all():
+        expect(control).to_have_attribute("aria-expanded", "true")
+    toggle = builds.get_by_role("button", name="Collapse all")
+    expect(toggle).to_be_visible()
+    controls.first.click()
+    toggle = builds.get_by_role("button", name="Expand all")
+    expect(toggle).to_be_visible()
+    toggle.click()
+    builds.get_by_role("button", name="Collapse all").click()
+    for control in controls.all():
+        expect(control).to_have_attribute("aria-expanded", "false")
 
 
 def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked_page: Page) -> None:
@@ -242,6 +271,16 @@ def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked
     warning = page.locator("#party-build-warning")
     expect(warning).to_contain_text("Second Tester")
     expect(warning).to_contain_text("specific set")
+    expect(page.locator("#party-job-builds").get_by_role("button", name=re.compile("Browser Tester"))).to_contain_text(
+        "Ready"
+    )
+    expect(page.locator("#party-job-builds").get_by_role("button", name=re.compile("Second Tester"))).to_contain_text(
+        "Incomplete"
+    )
+    page.get_by_role("button", name="Analyze party").click()
+    expect(page.locator("#party-analysis-feedback")).to_have_text(
+        "Complete all player builds before analyzing the party."
+    )
     warning.locator("button").click()
     expect(warning).not_to_be_visible()
     builds = page.locator("#party-job-builds")
@@ -262,6 +301,14 @@ def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked
     expect(critical.nth(0)).to_have_value("3,606")
     expect(critical.nth(1)).to_have_value("2,222")
     expect(warning).not_to_be_visible()
+    cell = rows.nth(1).locator('[col-id="gearset_url"]')
+    cell.click()
+    cell.locator("input").fill(BUILD_URL + "&selectedIndex=0")
+    cell.locator("input").press("Enter")
+    page.get_by_role("button", name="Fetch gearsets").click()
+    expect(builds.get_by_role("button", name=re.compile("Second Tester"))).to_contain_text("Ready")
+    page.get_by_role("button", name="Analyze party").click()
+    expect(page.locator("#party-analysis-feedback")).to_have_text("Party analysis is not available yet.")
 
 
 def test_party_fetch_disables_editing_and_shows_spinner(browser_server, checked_page: Page) -> None:

@@ -26,7 +26,7 @@ from crit_app_v2.fflogs_encounters.encounter_preparation import (
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
 from crit_app_v2.fflogs_encounters.models import Encounter
-from crit_app_v2.game_data import Stats
+from crit_app_v2.game_data import Role, Stats
 from crit_app_v2.game_data.encounters import is_party_analyzeable
 from crit_app_v2.ui.build_errors import build_error_message
 from crit_app_v2.ui.fflogs_encounter import (
@@ -61,10 +61,11 @@ def layout() -> dmc.Container:
     Output("party-phase-select", "style"),
     Output("party-quick-build-grid", "rowData"),
     Output("party-quick-build-input", "style"),
-    Output("party-job-builds", "children"),
+    Output("party-build-accordion", "children"),
     Output("party-loaded-builds", "data", allow_duplicate=True),
     Output("party-build-warning", "children", allow_duplicate=True),
     Output("party-build-warning", "hide", allow_duplicate=True),
+    Output("party-analysis-feedback", "children", allow_duplicate=True),
     Input("party-fflogs-url-button", "n_clicks"),
     State("party-fflogs-url", "value"),
     running=[(Output("party-fetch-gearsets", "disabled"), True, False)],
@@ -73,7 +74,7 @@ def layout() -> dmc.Container:
 def load_party_encounter(n_clicks: int | None, raw_url: str | None):
     """Fetch, persist, and display a supported party encounter."""
     if not n_clicks:
-        return (no_update,) * 13
+        return (no_update,) * 14
 
     reset = (
         no_update,
@@ -87,6 +88,7 @@ def load_party_encounter(n_clicks: int | None, raw_url: str | None):
         None,
         "",
         True,
+        "",
     )
     if not raw_url or not raw_url.strip():
         return (None, "Enter an FFLogs report URL.", *reset)
@@ -112,6 +114,7 @@ def load_party_encounter(n_clicks: int | None, raw_url: str | None):
         None,
         "",
         True,
+        "",
     )
 
 
@@ -208,16 +211,107 @@ def fetch_gearsets(n_clicks, rows, encounter_data, raw_url, stat_ids, previous):
 
 
 @callback(
+    Output("party-analysis-feedback", "children"),
+    Input("party-analyze-button", "n_clicks"),
+    State("party-loaded-encounter", "data"),
+    State("party-fflogs-url", "value"),
+    State("party-phase-select", "value"),
+    State("party-quick-build-grid", "rowData"),
+    State("party-loaded-builds", "data"),
+    State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "id"),
+    State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "value"),
+    State({"type": "party-build-status", "player_id": ALL}, "id"),
+    State({"type": "party-build-status", "player_id": ALL}, "children"),
+    prevent_initial_call=True,
+)
+def analyze_party(
+    n_clicks,
+    encounter,
+    fflogs_url,
+    phase,
+    gearset_links,
+    loaded_builds,
+    stat_ids,
+    stats,
+    status_ids,
+    statuses,
+):
+    """Check build readiness before the future party-analysis workflow."""
+    if not n_clicks:
+        return no_update
+    if not statuses or any(status != "Ready" for status in statuses):
+        return "Complete all player builds before analyzing the party."
+    return "Party analysis is not available yet."
+
+
+def _accordion_player_ids(encounter_data, accordion_ids):
+    """Resolve the player IDs belonging to each rendered role accordion."""
+    try:
+        encounter = Encounter.model_validate(encounter_data)
+        players_by_role = encounter.players_by_role()
+        return [
+            [str(player.player_id) for player in players_by_role[Role(item["role"])]]
+            for item in accordion_ids
+        ]
+    except (ValidationError, ValueError, TypeError, KeyError):
+        return None
+
+
+@callback(
+    Output({"type": "party-role-accordion", "role": ALL}, "value"),
+    Input("party-toggle-builds", "n_clicks"),
+    State({"type": "party-role-accordion", "role": ALL}, "id"),
+    State({"type": "party-role-accordion", "role": ALL}, "value"),
+    State("party-loaded-encounter", "data"),
+    prevent_initial_call=True,
+)
+def toggle_all_party_builds(n_clicks, accordion_ids, current_values, encounter_data):
+    """Expand all player panels, or collapse them when all are open."""
+    if not n_clicks or not accordion_ids:
+        return no_update
+    player_ids = _accordion_player_ids(encounter_data, accordion_ids)
+    if player_ids is None or len(player_ids) != len(current_values or []):
+        return no_update
+    all_open = all(
+        set(players) <= set(value or [])
+        for players, value in zip(player_ids, current_values, strict=True)
+    )
+    return [[] for _ in player_ids] if all_open else player_ids
+
+
+@callback(
+    Output("party-toggle-builds", "children"),
+    Input({"type": "party-role-accordion", "role": ALL}, "value"),
+    Input("party-loaded-encounter", "data"),
+    State({"type": "party-role-accordion", "role": ALL}, "id"),
+)
+def party_build_toggle_label(current_values, encounter_data, accordion_ids):
+    """Reflect whether every player panel is currently expanded."""
+    if not accordion_ids or len(accordion_ids) != len(current_values or []):
+        return "Expand all"
+    player_ids = _accordion_player_ids(encounter_data, accordion_ids)
+    if player_ids is None:
+        return "Expand all"
+    all_open = all(
+        set(players) <= set(value or [])
+        for players, value in zip(player_ids, current_values, strict=True)
+    )
+    return "Collapse all" if all_open else "Expand all"
+
+
+@callback(
     Output({"type": "party-stat", "player_id": MATCH, "stat": ALL}, "error"),
+    Output({"type": "party-build-status", "player_id": MATCH}, "children"),
+    Output({"type": "party-build-status", "player_id": MATCH}, "color"),
     Input({"type": "party-stat", "player_id": MATCH, "stat": ALL}, "value"),
     State({"type": "party-stat", "player_id": MATCH, "stat": ALL}, "id"),
     State("party-loaded-encounter", "data"),
 )
 def validate_party_stats(values, ids, encounter_data):
-    """Render draft validation feedback for the relevant player's stat inputs."""
+    """Render field feedback and overall status for one player's draft."""
     unchanged = [no_update] * len(ids or [])
     if not ids or len(ids) != len(values or []) or not encounter_data:
-        return unchanged
+        return unchanged, no_update, no_update
     try:
         encounter = Encounter.model_validate(encounter_data)
         player_id = ids[0]["player_id"]
@@ -225,11 +319,21 @@ def validate_party_stats(values, ids, encounter_data):
             player for player in encounter.players if player.player_id == player_id
         )
         if any(item["player_id"] != player_id for item in ids):
-            return unchanged
+            return unchanged, no_update, no_update
         stats = {stat: None for stat in Stats}
         for item, value in zip(ids, values, strict=True):
             stats[Stats(item["stat"])] = value
         validation = validate_job_stats_form(player.role, stats)
-        return [validation.errors[Stats(item["stat"])] for item in ids]
+        errors = [validation.errors[Stats(item["stat"])] for item in ids]
+        if validation.is_valid:
+            status, color = "Ready", "green"
+        elif any(
+            error and stats[stat] not in (None, "")
+            for stat, error in validation.errors.items()
+        ):
+            status, color = "Needs attention", "red"
+        else:
+            status, color = "Incomplete", "gray"
+        return errors, status, color
     except (ValidationError, KeyError, TypeError, ValueError, StopIteration):
-        return unchanged
+        return unchanged, no_update, no_update

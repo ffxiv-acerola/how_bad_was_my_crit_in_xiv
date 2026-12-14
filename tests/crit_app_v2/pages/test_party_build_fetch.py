@@ -98,11 +98,41 @@ def test_stat_feedback_maps_to_its_player_and_field(monkeypatch):
         party_analysis,
         "validate_job_stats_form",
         lambda role, stats: SimpleNamespace(
-            errors={stat: "bad" if stat is Stats.CRITICAL_HIT else None for stat in stats}
+            errors={stat: "bad" if stat is Stats.CRITICAL_HIT else None for stat in stats},
+            is_valid=False,
         ),
     )
     ids = [{"player_id": 12, "stat": "main_stat"}, {"player_id": 12, "stat": "critical_hit"}]
-    assert party_analysis.validate_party_stats(values=[4000, 1], ids=ids, encounter_data={"x": 1}) == [None, "bad"]
+    assert party_analysis.validate_party_stats(values=[4000, 1], ids=ids, encounter_data={"x": 1}) == (
+        [None, "bad"],
+        "Needs attention",
+        "red",
+    )
     assert party_analysis.validate_party_stats(
         values=[4000, 1], ids=[ids[0], {**ids[1], "player_id": 13}], encounter_data={"x": 1}
-    ) == [dash.no_update, dash.no_update]
+    ) == ([dash.no_update, dash.no_update], dash.no_update, dash.no_update)
+
+
+@pytest.mark.parametrize(
+    ("values", "status", "color"),
+    [
+        ([None, None, None, None, None, None], "Incomplete", "gray"),
+        ([4000, None, None, None, None, None], "Incomplete", "gray"),
+        ([4000, "", None, None, None, None], "Incomplete", "gray"),
+        ([4000, 1000, 500, 2000, 1000, 100], "Ready", "green"),
+        ([1, 1000, 500, 2000, 1000, 100], "Needs attention", "red"),
+    ],
+    ids=["untouched", "partial", "cleared", "complete", "out-of-range"],
+)
+def test_party_build_status_tracks_draft_validation(monkeypatch, values, status, color):
+    """Show a neutral incomplete state until an entered value is invalid."""
+    player = SimpleNamespace(player_id=12, role=Role.MELEE)
+    monkeypatch.setattr(party_analysis.Encounter, "model_validate", lambda _: SimpleNamespace(players=[player]))
+    ids = [
+        {"player_id": 12, "stat": stat}
+        for stat in ("main_stat", "determination", "speed_stat", "critical_hit", "direct_hit", "weapon_damage")
+    ]
+    _, actual_status, actual_color = party_analysis.validate_party_stats(
+        values=values, ids=ids, encounter_data={"loaded": True}
+    )
+    assert (actual_status, actual_color) == (status, color)

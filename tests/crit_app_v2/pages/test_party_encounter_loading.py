@@ -39,7 +39,7 @@ def party_encounter():
 
 def test_unsubmitted_party_encounter_does_not_update():
     """Leave the form unchanged before submission."""
-    assert party_analysis.load_party_encounter(None, "url") == (dash.no_update,) * 13
+    assert party_analysis.load_party_encounter(None, "url") == (dash.no_update,) * 14
 
 
 @pytest.mark.parametrize("url", [None, "  "], ids=["missing", "blank"])
@@ -49,7 +49,7 @@ def test_blank_party_url_clears_previous_encounter(url, monkeypatch):
     result = party_analysis.load_party_encounter(1, url)
     assert result[:2] == (None, "Enter an FFLogs report URL.")
     assert result[3] == ""
-    assert result[7:] == ([], {"display": "none"}, None, None, "", True)
+    assert result[7:] == ([], {"display": "none"}, None, None, "", True, "")
 
 
 def test_party_fflogs_error_clears_encounter(monkeypatch):
@@ -63,7 +63,7 @@ def test_party_fflogs_error_clears_encounter(monkeypatch):
     monkeypatch.setattr(party_analysis, "save_encounter", lambda _: pytest.fail("Unexpected save"))
     result = party_analysis.load_party_encounter(1, "url")
     assert result[:2] == (None, fflogs_error_message(error))
-    assert result[7:] == ([], {"display": "none"}, None, None, "", True)
+    assert result[7:] == ([], {"display": "none"}, None, None, "", True, "")
 
 
 def test_party_unsupported_encounter_is_not_saved(monkeypatch, party_encounter):
@@ -74,7 +74,7 @@ def test_party_unsupported_encounter_is_not_saved(monkeypatch, party_encounter):
     result = party_analysis.load_party_encounter(1, "url")
     assert result[0] is None
     assert result[1]
-    assert result[7:] == ([], {"display": "none"}, None, None, "", True)
+    assert result[7:] == ([], {"display": "none"}, None, None, "", True, "")
 
 
 def test_party_encounter_loads_and_saves_trusted_roster(monkeypatch, party_encounter):
@@ -94,3 +94,31 @@ def test_party_encounter_loads_and_saves_trusted_roster(monkeypatch, party_encou
     assert [row["player_id"] for row in result[7]] == [1, 2]
     assert all(row["gearset_url"] == "" for row in result[7])
     assert result[8] == {"display": "block"}
+
+
+def test_toggle_all_builds_uses_current_accordion_state(party_encounter):
+    """Expand partially open builds and collapse only when all are open."""
+    encounter_data = encounter_to_store(party_encounter)
+    ids = [{"type": "party-role-accordion", "role": Role.TANK.value}]
+    assert party_analysis.toggle_all_party_builds(
+        n_clicks=1, accordion_ids=ids, current_values=[["1"]], encounter_data=encounter_data
+    ) == [["1", "2"]]
+    assert party_analysis.toggle_all_party_builds(
+        n_clicks=2, accordion_ids=ids, current_values=[["1", "2"]], encounter_data=encounter_data
+    ) == [[]]
+    assert (
+        party_analysis.party_build_toggle_label(
+            current_values=[["1"]], encounter_data=encounter_data, accordion_ids=ids
+        )
+        == "Expand all"
+    )
+    assert (
+        party_analysis.party_build_toggle_label(
+            current_values=[["1", "2"]], encounter_data=encounter_data, accordion_ids=ids
+        )
+        == "Collapse all"
+    )
+    assert (
+        party_analysis.toggle_all_party_builds(n_clicks=1, accordion_ids=ids, current_values=[[]], encounter_data=None)
+        is dash.no_update
+    )

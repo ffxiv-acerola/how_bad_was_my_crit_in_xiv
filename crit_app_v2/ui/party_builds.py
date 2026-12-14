@@ -51,7 +51,17 @@ def _player_build(player: EncounterPlayer) -> dmc.AccordionItem:
                             style={"fontFamily": "job-icons"},
                         ),
                         dmc.Text(player.player_name),
-                        dmc.Text(job.display_name, c="dimmed", size="sm"),
+                        dmc.Badge(
+                            "Incomplete",
+                            id={
+                                "type": "party-build-status",
+                                "player_id": player.player_id,
+                            },
+                            color="gray",
+                            variant="light",
+                            size="sm",
+                            ml="auto",
+                        ),
                     ],
                     gap="xs",
                 )
@@ -71,7 +81,9 @@ def party_build_accordion(encounter: Encounter) -> dmc.Stack:
                 dmc.Title(role.value, order=4),
                 dmc.Accordion(
                     [_player_build(player) for player in players_by_role[role]],
+                    id={"type": "party-role-accordion", "role": role.value},
                     multiple=True,
+                    value=[],
                 ),
             ],
             gap="xs",
@@ -85,7 +97,7 @@ def party_build_accordion(encounter: Encounter) -> dmc.Stack:
         )
         if players_by_role[role]
     ]
-    return dmc.Stack([dmc.Title("Job builds", order=3), *sections], gap="md")
+    return dmc.Stack(sections, gap="md")
 
 
 def quick_build_rows(encounter: Encounter) -> list[dict[str, str | int]]:
@@ -158,6 +170,34 @@ def quick_build_input() -> dmc.Box:
                 ),
                 html.Fieldset(
                     id="party-job-builds",
+                    children=dmc.Stack(
+                        [
+                            dmc.Group(
+                                [
+                                    dmc.Title("Job builds", order=3),
+                                    dmc.Button(
+                                        "Expand all",
+                                        id="party-toggle-builds",
+                                        variant="light",
+                                        size="xs",
+                                    ),
+                                ],
+                                justify="space-between",
+                                align="center",
+                            ),
+                            dmc.Box(id="party-build-accordion"),
+                            dmc.Group(
+                                [
+                                    dmc.Button(
+                                        "Analyze party", id="party-analyze-button"
+                                    ),
+                                    dmc.Text(id="party-analysis-feedback", c="dimmed"),
+                                ],
+                                align="center",
+                            ),
+                        ],
+                        gap="md",
+                    ),
                     style={"border": "none", "padding": 0, "margin": 0, "minWidth": 0},
                 ),
             ],
