@@ -6,6 +6,7 @@ from dash_iconify import DashIconify
 
 PRIMARY_LINKS: tuple[tuple[str, str], ...] = (
     ("Analyze", "/analysis"),
+    ("Party Analysis", "/party_analysis"),
     ("History", "/analysis_history"),
 )
 SECONDARY_LINKS: tuple[tuple[str, str], ...] = (

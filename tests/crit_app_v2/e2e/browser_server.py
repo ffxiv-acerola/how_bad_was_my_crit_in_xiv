@@ -2,7 +2,7 @@
 
 import logging
 import os
-import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -16,6 +16,7 @@ from crit_app_v2.build_providers import xivgear
 from crit_app_v2.build_providers.models import XivGearResponse
 from crit_app_v2.db.setup import initialize_database
 from crit_app_v2.fflogs_encounters import encounters
+from crit_app_v2.player_analysis.calculation import player_calculation
 from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 
 REPORT_ID = "abcdefghijklmnop"
@@ -24,7 +25,9 @@ BUILD_URL = "https://xivgear.app/?page=bis|nin|current"
 
 def _xivgear_response(raw_url):
     """Return a synthetic two-set sheet without contacting XIVGear."""
-    if str(raw_url) != BUILD_URL:
+    if str(raw_url) == BUILD_URL + "&selectedIndex=0&slow=1":
+        time.sleep(1.5)
+    elif str(raw_url) not in (BUILD_URL, BUILD_URL + "&selectedIndex=0", BUILD_URL + "&selectedIndex=1"):
         raise ValueError(f"Unexpected XIVGear URL: {raw_url}")
     stats = {
         "job": "NIN",
@@ -50,7 +53,7 @@ def _xivgear_response(raw_url):
 
 def _fflogs_report(_query, variables, operation_name):
     """Return a synthetic FFLogs encounter in the API's report shape."""
-    if operation_name != "EncounterInfo" or variables != {"code": REPORT_ID, "id": 7}:
+    if operation_name != "EncounterInfo" or variables.get("code") != REPORT_ID or variables.get("id") not in (7, 8):
         raise ValueError(f"Unexpected FFLogs request: {operation_name} {variables}")
     return {
         "fights": [
@@ -75,7 +78,23 @@ def _fflogs_report(_query, variables, operation_name):
                             "id": 12,
                             "server": "Test Server",
                             "type": "Ninja",
-                        }
+                        },
+                        {
+                            "name": "Second Tester",
+                            "id": 13,
+                            "server": "Test Server",
+                            "type": "Ninja",
+                        },
+                        *(
+                            [
+                                {"name": "Tank Tester", "id": 20, "server": "Test Server", "type": "Warrior"},
+                                {"name": "Healer Tester", "id": 21, "server": "Test Server", "type": "WhiteMage"},
+                                {"name": "Ranged Tester", "id": 22, "server": "Test Server", "type": "Bard"},
+                                {"name": "Caster Tester", "id": 23, "server": "Test Server", "type": "BlackMage"},
+                            ]
+                            if variables["id"] == 8
+                            else []
+                        ),
                     ]
                 }
             }
@@ -126,15 +145,13 @@ def main():
         patch.object(encounters, "query_report", new=_fflogs_report),
         patch.object(requests.sessions.Session, "request", new=_unexpected_request),
     ):
-        import dash
+        from crit_app_v2.app import app, server
 
-        from crit_app_v2.app import server
+        app.enable_dev_tools(debug=True, dev_tools_hot_reload=False)
 
-        analysis_page = next(page for page in dash.page_registry.values() if page["path"] == "/analysis")
-        analysis = sys.modules[analysis_page["module"]]
         with (
-            patch.object(analysis, "build_rotation_table", new=_rotation),
-            patch.object(analysis, "rotation_analysis", new=_distribution),
+            patch.object(player_calculation, "build_rotation_table", new=_rotation),
+            patch.object(player_calculation, "rotation_analysis", new=_distribution),
         ):
             http_server = make_server("127.0.0.1", 0, server, threaded=True)
             Path(os.environ["BROWSER_TEST_PORT_FILE"]).write_text(str(http_server.server_port), encoding="utf-8")

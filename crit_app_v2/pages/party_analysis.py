@@ -1,0 +1,235 @@
+"""Party-analysis encounter loading page."""
+
+import dash
+import dash_mantine_components as dmc
+from dash import (
+    ALL,
+    MATCH,
+    Input,
+    Output,
+    State,
+    callback,
+    no_update,
+)
+from pydantic import ValidationError
+
+from crit_app_v2.build_providers import validate_job_stats_form
+from crit_app_v2.build_providers.party_builds import (
+    PartyBuildIssueKind,
+    fetch_party_builds,
+)
+from crit_app_v2.db.encounter import save_encounter
+from crit_app_v2.fflogs_encounters.encounter_preparation import (
+    EncounterPreparationError,
+    prepare_encounter,
+)
+from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
+from crit_app_v2.fflogs_encounters.errors import FFLogsError
+from crit_app_v2.fflogs_encounters.models import Encounter
+from crit_app_v2.game_data import Stats
+from crit_app_v2.game_data.encounters import is_party_analyzeable
+from crit_app_v2.ui.build_errors import build_error_message
+from crit_app_v2.ui.fflogs_encounter import (
+    encounter_title,
+    encounter_to_store,
+    party_fflogs_encounter_card,
+    phase_select_state,
+    unsupported_encounter_message,
+)
+from crit_app_v2.ui.fflogs_errors import fflogs_error_message
+from crit_app_v2.ui.party_builds import (
+    party_build_accordion,
+    quick_build_columns,
+    quick_build_rows,
+)
+
+dash.register_page(__name__, path="/party_analysis", name="Party Analysis")
+
+
+def layout() -> dmc.Container:
+    """Render the party encounter input."""
+    return dmc.Container(party_fflogs_encounter_card(), size="xl", py="xl")
+
+
+@callback(
+    Output("party-loaded-encounter", "data"),
+    Output("party-fflogs-url", "error"),
+    Output("party-fflogs-url", "value"),
+    Output("party-encounter-name-time", "children"),
+    Output("party-phase-select", "data"),
+    Output("party-phase-select", "value"),
+    Output("party-phase-select", "style"),
+    Output("party-quick-build-grid", "rowData"),
+    Output("party-quick-build-input", "style"),
+    Output("party-job-builds", "children"),
+    Output("party-loaded-builds", "data", allow_duplicate=True),
+    Output("party-build-warning", "children", allow_duplicate=True),
+    Output("party-build-warning", "hide", allow_duplicate=True),
+    Input("party-fflogs-url-button", "n_clicks"),
+    State("party-fflogs-url", "value"),
+    running=[(Output("party-fetch-gearsets", "disabled"), True, False)],
+    prevent_initial_call=True,
+)
+def load_party_encounter(n_clicks: int | None, raw_url: str | None):
+    """Fetch, persist, and display a supported party encounter."""
+    if not n_clicks:
+        return (no_update,) * 13
+
+    reset = (
+        no_update,
+        "",
+        [{"value": "0", "label": "Entire Fight"}],
+        "0",
+        {"display": "none"},
+        [],
+        {"display": "none"},
+        None,
+        None,
+        "",
+        True,
+    )
+    if not raw_url or not raw_url.strip():
+        return (None, "Enter an FFLogs report URL.", *reset)
+
+    try:
+        encounter = fetch_encounter(raw_url)
+    except FFLogsError as error:
+        return (None, fflogs_error_message(error), *reset)
+
+    if not is_party_analyzeable(encounter.encounter_id):
+        return (None, unsupported_encounter_message(encounter), *reset)
+
+    save_encounter(encounter)
+    return (
+        encounter_to_store(encounter),
+        None,
+        str(encounter.encounter_url.build_url),
+        encounter_title(encounter),
+        *phase_select_state(encounter),
+        quick_build_rows(encounter),
+        {"display": "block"},
+        party_build_accordion(encounter),
+        None,
+        "",
+        True,
+    )
+
+
+@callback(
+    Output({"type": "party-stat", "player_id": ALL, "stat": ALL}, "value"),
+    Output("party-loaded-builds", "data"),
+    Output("party-build-warning", "children"),
+    Output("party-build-warning", "hide"),
+    Input("party-fetch-gearsets", "n_clicks"),
+    State("party-quick-build-grid", "rowData"),
+    State("party-loaded-encounter", "data"),
+    State("party-fflogs-url", "value"),
+    State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "id"),
+    State("party-loaded-builds", "data"),
+    running=[
+        (Output("party-fetch-gearsets", "disabled"), True, False),
+        (Output("party-fetch-gearsets", "loading"), True, False),
+        (Output("party-fflogs-url", "disabled"), True, False),
+        (Output("party-fflogs-url-button", "disabled"), True, False),
+        (Output("party-job-builds", "disabled"), True, False),
+        (
+            Output("party-quick-build-grid", "columnDefs"),
+            quick_build_columns(editable=False),
+            quick_build_columns(),
+        ),
+    ],
+    prevent_initial_call=True,
+)
+def fetch_gearsets(n_clicks, rows, encounter_data, raw_url, stat_ids, previous):
+    """Load builds and apply successful stats to their player-specific inputs."""
+    if not n_clicks:
+        return (no_update,) * 4
+    unchanged = [no_update] * len(stat_ids or [])
+    try:
+        if not raw_url or not isinstance(encounter_data, dict):
+            raise EncounterPreparationError(unavailable=False)
+        encounter = prepare_encounter(raw_url, encounter_data)
+    except EncounterPreparationError:
+        return (
+            unchanged,
+            no_update,
+            "Please resubmit the FFLogs URL; the encounter changed or is unavailable.",
+            False,
+        )
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        return (
+            unchanged,
+            no_update,
+            "The build list is unavailable. Reload the encounter and try again.",
+            False,
+        )
+    batch = fetch_party_builds(encounter, rows)
+    successes = {item.player_id: item for item in batch.successes}
+    stat_values = [
+        getattr(successes[item["player_id"]].build.stats, item["stat"], no_update)
+        if item.get("player_id") in successes
+        else no_update
+        for item in (stat_ids or [])
+    ]
+    references = (
+        dict(previous.get("players", {}))
+        if isinstance(previous, dict)
+        and previous.get("encounter") == encounter_data
+        and isinstance(previous.get("players"), dict)
+        else {}
+    )
+    for item in batch.successes:
+        references[str(item.player_id)] = {
+            "url": item.url,
+            "loaded": item.loaded,
+            "selected_index": item.selected_index,
+        }
+    messages = {
+        PartyBuildIssueKind.SET_REQUIRED: "Select a specific set in XIVGear and copy its link.",
+        PartyBuildIssueKind.ROLE_MISMATCH: "The gearset's role does not match this player.",
+        PartyBuildIssueKind.INVALID_STATS: "The gearset has invalid stats. Check its values and try again.",
+        PartyBuildIssueKind.INVALID_ROW: "This build row is invalid. Reload the encounter and try again.",
+    }
+    issues = [
+        f"{issue.player_name}: "
+        + (
+            build_error_message(issue.provider_error)
+            if issue.provider_error is not None
+            else messages[issue.kind]
+        )
+        for issue in batch.issues
+    ]
+    return (
+        stat_values,
+        {"encounter": encounter_data, "players": references},
+        "\n".join(issues),
+        not issues,
+    )
+
+
+@callback(
+    Output({"type": "party-stat", "player_id": MATCH, "stat": ALL}, "error"),
+    Input({"type": "party-stat", "player_id": MATCH, "stat": ALL}, "value"),
+    State({"type": "party-stat", "player_id": MATCH, "stat": ALL}, "id"),
+    State("party-loaded-encounter", "data"),
+)
+def validate_party_stats(values, ids, encounter_data):
+    """Render draft validation feedback for the relevant player's stat inputs."""
+    unchanged = [no_update] * len(ids or [])
+    if not ids or len(ids) != len(values or []) or not encounter_data:
+        return unchanged
+    try:
+        encounter = Encounter.model_validate(encounter_data)
+        player_id = ids[0]["player_id"]
+        player = next(
+            player for player in encounter.players if player.player_id == player_id
+        )
+        if any(item["player_id"] != player_id for item in ids):
+            return unchanged
+        stats = {stat: None for stat in Stats}
+        for item, value in zip(ids, values, strict=True):
+            stats[Stats(item["stat"])] = value
+        validation = validate_job_stats_form(player.role, stats)
+        return [validation.errors[Stats(item["stat"])] for item in ids]
+    except (ValidationError, KeyError, TypeError, ValueError, StopIteration):
+        return unchanged

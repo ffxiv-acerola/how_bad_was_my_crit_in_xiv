@@ -17,11 +17,11 @@ from crit_app_v2.ui.gearset_manager import gearset_manager
 ROLE_OPTIONS = [{"label": role.value, "value": role.value} for role in Role]
 
 
-def _stat_input(
+def stat_input(
     value: int | None,
     stat_input: StatInput,
     role: Role,
-    input_id: str,
+    input_id: str | dict[str, str | int],
     description: str | None = None,
 ):
     """Create a labeled numeric input using the stat's allowed range.
@@ -104,7 +104,7 @@ def _create_stat_grid(
             dmc.Grid(
                 [
                     dmc.GridCol(
-                        _stat_input(
+                        stat_input(
                             value=main_stat,
                             stat_input=STAT_INPUTS[Stats.MAIN_STAT],
                             role=selected_role,
@@ -113,7 +113,7 @@ def _create_stat_grid(
                         span=stat_input_span,
                     ),
                     dmc.GridCol(
-                        _stat_input(
+                        stat_input(
                             value=determination,
                             stat_input=STAT_INPUTS[Stats.DETERMINATION],
                             role=selected_role,
@@ -122,7 +122,7 @@ def _create_stat_grid(
                         span=stat_input_span,
                     ),
                     dmc.GridCol(
-                        _stat_input(
+                        stat_input(
                             value=speed,
                             stat_input=STAT_INPUTS[Stats.SPEED_STAT],
                             role=selected_role,
@@ -131,7 +131,7 @@ def _create_stat_grid(
                         span=stat_input_span,
                     ),
                     dmc.GridCol(
-                        _stat_input(
+                        stat_input(
                             value=critical_hit,
                             stat_input=STAT_INPUTS[Stats.CRITICAL_HIT],
                             role=selected_role,
@@ -140,7 +140,7 @@ def _create_stat_grid(
                         span=stat_input_span,
                     ),
                     dmc.GridCol(
-                        _stat_input(
+                        stat_input(
                             value=direct_hit,
                             stat_input=STAT_INPUTS[Stats.DIRECT_HIT],
                             role=selected_role,
@@ -149,7 +149,7 @@ def _create_stat_grid(
                         span=stat_input_span,
                     ),
                     dmc.GridCol(
-                        _stat_input(
+                        stat_input(
                             value=weapon_damage,
                             stat_input=STAT_INPUTS[Stats.WEAPON_DAMAGE],
                             role=selected_role,
@@ -158,7 +158,7 @@ def _create_stat_grid(
                         span=stat_input_span,
                     ),
                     dmc.GridCol(
-                        _stat_input(
+                        stat_input(
                             value=tenacity,
                             stat_input=STAT_INPUTS[Stats.TENACITY],
                             role=selected_role,
@@ -282,8 +282,3 @@ def player_analysis_job_build(
         radius="md",
         p="xl",
     )
-
-
-def party_analysis_job_build():
-    """Placeholder for the party-analysis job-stat form; not implemented."""
-    pass

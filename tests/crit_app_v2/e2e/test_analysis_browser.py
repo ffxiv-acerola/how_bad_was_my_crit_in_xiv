@@ -39,6 +39,7 @@ def checked_page(browser_server, page: Page):
         else None,
     )
     yield page
+    expect(page.locator(".test-devtools-error-count")).to_have_count(0)
     assert not errors, "\n".join(errors)
 
 
@@ -137,3 +138,157 @@ def test_invalid_build_url_can_be_corrected(browser_server, checked_page: Page) 
     _load_encounter(page)
     _submit_and_wait(page)
     expect(page.get_by_text("Browser Tester, your crit was...")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/analysis", "/party_analysis", "/analysis_history", "/analytics", "/compatibility", "/about"],
+    ids=["player", "party", "history", "analytics", "compatibility", "about"],
+)
+def test_pages_have_no_dash_debug_layout_errors(browser_server, checked_page: Page, path: str) -> None:
+    """Check callback wiring in Dash debug mode for each main page."""
+    checked_page.goto(f"{browser_server}{path}")
+    expect(checked_page.locator(".dash-debug-menu__outer")).to_be_visible()
+    expect(checked_page.locator(".test-devtools-error-count")).to_have_count(0)
+
+
+def test_party_encounter_displays_grid_without_player_selection(browser_server, checked_page: Page) -> None:
+    """Show each player and a font-rendered job icon in the build grid."""
+    page = checked_page
+    page.goto(f"{browser_server}/party_analysis")
+    page.locator("#party-fflogs-url").fill(LOG_URL)
+    page.locator("#party-fflogs-url-button").click()
+    expect(page.get_by_text("Black Cat (01:40.000)")).to_be_visible()
+    grid = page.locator("#party-quick-build-grid")
+    expect(grid.get_by_text("Browser Tester")).to_be_visible()
+    expect(grid.get_by_text("Second Tester")).to_be_visible()
+    icons = grid.locator('.ag-center-cols-container [col-id="job"]')
+    expect(icons).to_have_count(2)
+    expect(icons.first).to_have_text("nin")
+    expect(icons.first).to_have_css("font-family", "job-icons")
+    assert page.evaluate("document.fonts.check('16px \"job-icons\"')")
+    expect(page.get_by_role("radio")).to_have_count(0)
+    expect(page.locator(".test-devtools-error-count")).to_have_count(0)
+
+
+def test_party_quick_build_grid_accepts_links(browser_server, checked_page: Page) -> None:
+    """Enter independent gearset links for players with the same job."""
+    page = checked_page
+    page.goto(f"{browser_server}/party_analysis")
+    grid = page.locator("#party-quick-build-grid")
+    expect(grid).not_to_be_visible()
+    page.locator("#party-fflogs-url").fill(LOG_URL)
+    page.locator("#party-fflogs-url-button").click()
+    expect(grid).to_be_visible()
+    rows = grid.locator(".ag-center-cols-container .ag-row")
+    expect(rows).to_have_count(2)
+    for row, name, url in zip(
+        [rows.nth(0), rows.nth(1)],
+        ["Browser Tester", "Second Tester"],
+        ["https://etro.gg/gearset/first", "https://xivgear.app/?page=second"],
+        strict=True,
+    ):
+        expect(row.locator('[col-id="player_name"]')).to_have_text(name)
+        cell = row.locator('[col-id="gearset_url"]')
+        cell.click()
+        cell.locator("input").fill(url)
+        cell.locator("input").press("Enter")
+        expect(cell).to_have_text(url)
+
+
+def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server, checked_page: Page) -> None:
+    """Open independent player builds in role order and enter role-specific stats."""
+    page = checked_page
+    page.goto(f"{browser_server}/party_analysis")
+    page.locator("#party-fflogs-url").fill(LOG_URL.replace("fight=7", "fight=8"))
+    page.locator("#party-fflogs-url-button").click()
+    builds = page.locator("#party-job-builds")
+    expect(builds.get_by_role("heading")).to_have_text(
+        ["Job builds", "Tank", "Healer", "Melee", "Physical Ranged", "Magical Ranged"]
+    )
+    expect(page.get_by_role("button", name="Fetch gearsets")).to_be_enabled()
+    for name in ["Tank Tester", "Healer Tester", "Browser Tester", "Second Tester", "Ranged Tester", "Caster Tester"]:
+        builds.get_by_role("button", name=re.compile(name)).click()
+    expect(builds.get_by_label("Tenacity")).to_have_count(1)
+    expect(builds.get_by_label("Mind")).to_have_count(1)
+    expect(builds.get_by_label("Spell speed")).to_have_count(2)
+    expect(builds.get_by_label("Skill speed")).to_have_count(4)
+    melee_stats = builds.get_by_label("Strength/Dexterity")
+    melee_stats.nth(0).fill("4000")
+    melee_stats.nth(1).fill("4100")
+    expect(melee_stats.nth(0)).to_have_value("4,000")
+    expect(melee_stats.nth(1)).to_have_value("4,100")
+    melee_stats.nth(0).fill("1")
+    expect(builds.get_by_text(re.compile("main_stat must be between"))).to_be_visible()
+    melee_stats.nth(0).fill("4000")
+    expect(builds.get_by_text(re.compile("main_stat must be between"))).to_have_count(0)
+
+
+def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked_page: Page) -> None:
+    """Load a selected set, report an unselected sheet, and overwrite on refetch."""
+    page = checked_page
+    page.goto(f"{browser_server}/party_analysis")
+    page.locator("#party-fflogs-url").fill(LOG_URL)
+    page.locator("#party-fflogs-url-button").click()
+    grid = page.locator("#party-quick-build-grid")
+    rows = grid.locator(".ag-center-cols-container .ag-row")
+    expect(rows).to_have_count(2)
+    for row, url in zip([rows.nth(0), rows.nth(1)], [BUILD_URL + "&selectedIndex=0", BUILD_URL], strict=True):
+        cell = row.locator('[col-id="gearset_url"]')
+        cell.click()
+        cell.locator("input").fill(url)
+        cell.locator("input").press("Enter")
+    page.get_by_role("button", name="Fetch gearsets").click()
+    warning = page.locator("#party-build-warning")
+    expect(warning).to_contain_text("Second Tester")
+    expect(warning).to_contain_text("specific set")
+    warning.locator("button").click()
+    expect(warning).not_to_be_visible()
+    builds = page.locator("#party-job-builds")
+    builds.get_by_role("button", name=re.compile("Browser Tester")).click()
+    builds.get_by_role("button", name=re.compile("Second Tester")).click()
+    critical = builds.get_by_label("Critical hit")
+    expect(critical.nth(0)).to_have_value("3,605")
+    critical.nth(1).fill("2222")
+    cell = rows.nth(0).locator('[col-id="gearset_url"]')
+    cell.click()
+    cell.locator("input").fill(BUILD_URL + "&selectedIndex=1")
+    cell.locator("input").press("Enter")
+    cell = rows.nth(1).locator('[col-id="gearset_url"]')
+    cell.click()
+    cell.locator("input").fill("")
+    cell.locator("input").press("Enter")
+    page.get_by_role("button", name="Fetch gearsets").click()
+    expect(critical.nth(0)).to_have_value("3,606")
+    expect(critical.nth(1)).to_have_value("2,222")
+    expect(warning).not_to_be_visible()
+
+
+def test_party_fetch_disables_editing_and_shows_spinner(browser_server, checked_page: Page) -> None:
+    """Show progress and keep build and encounter inputs stable during a fetch."""
+    page = checked_page
+    page.goto(f"{browser_server}/party_analysis")
+    page.locator("#party-fflogs-url").fill(LOG_URL)
+    page.locator("#party-fflogs-url-button").click()
+    cell = page.locator("#party-quick-build-grid .ag-center-cols-container .ag-row").first.locator(
+        '[col-id="gearset_url"]'
+    )
+    cell.click()
+    cell.locator("input").fill(BUILD_URL + "&selectedIndex=0&slow=1")
+    cell.locator("input").press("Enter")
+    builds = page.locator("#party-job-builds")
+    builds.get_by_role("button", name=re.compile("Browser Tester")).click()
+    critical = builds.get_by_label("Critical hit").first
+    critical.fill("2200")
+    button = page.get_by_role("button", name="Fetch gearsets")
+    button.click()
+    expect(button).to_be_disabled()
+    expect(button.locator(".mantine-Button-loader")).to_be_visible()
+    expect(page.locator("#party-fflogs-url")).to_be_disabled()
+    expect(page.locator("#party-fflogs-url-button")).to_be_disabled()
+    expect(critical).to_be_disabled()
+    cell.click()
+    expect(cell.locator("input")).to_have_count(0)
+    expect(button).to_be_enabled(timeout=10000)
+    expect(critical).to_have_value("3,605")
+    expect(critical).to_be_enabled()

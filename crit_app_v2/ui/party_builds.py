@@ -1,0 +1,168 @@
+"""Quick gearset-link input for an encounter's party."""
+
+import dash_ag_grid as dag
+import dash_mantine_components as dmc
+from dash import dcc, html
+
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
+from crit_app_v2.game_data import JOB_SPECS, ROLE_SPECS, STAT_INPUTS, Role, Stats
+from crit_app_v2.ui.job_stats import stat_input
+
+_STAT_ORDER = (
+    Stats.MAIN_STAT,
+    Stats.DETERMINATION,
+    Stats.SPEED_STAT,
+    Stats.CRITICAL_HIT,
+    Stats.DIRECT_HIT,
+    Stats.WEAPON_DAMAGE,
+    Stats.TENACITY,
+)
+
+
+def _player_build(player: EncounterPlayer) -> dmc.AccordionItem:
+    """Create a player's job-stats panel using their FFLogs player ID."""
+    stat_fields = [
+        dmc.GridCol(
+            stat_input(
+                value=None,
+                stat_input=STAT_INPUTS[stat],
+                role=player.role,
+                input_id={
+                    "type": "party-stat",
+                    "player_id": player.player_id,
+                    "stat": stat.value,
+                },
+            ),
+            span={"base": 12, "sm": 6, "md": 4},
+        )
+        for stat in _STAT_ORDER
+        if stat is not Stats.TENACITY or ROLE_SPECS[player.role].requires_tenacity
+    ]
+    job = JOB_SPECS[player.job]
+    return dmc.AccordionItem(
+        [
+            dmc.AccordionControl(
+                dmc.Group(
+                    [
+                        dmc.Text(
+                            job.icon_glyph,
+                            span=True,
+                            size="xl",
+                            style={"fontFamily": "job-icons"},
+                        ),
+                        dmc.Text(player.player_name),
+                        dmc.Text(job.display_name, c="dimmed", size="sm"),
+                    ],
+                    gap="xs",
+                )
+            ),
+            dmc.AccordionPanel(dmc.Grid(stat_fields, gap="md")),
+        ],
+        value=str(player.player_id),
+    )
+
+
+def party_build_accordion(encounter: Encounter) -> dmc.Stack:
+    """Group player build panels by combat role in the standard party order."""
+    players_by_role = encounter.players_by_role()
+    sections = [
+        dmc.Stack(
+            [
+                dmc.Title(role.value, order=4),
+                dmc.Accordion(
+                    [_player_build(player) for player in players_by_role[role]],
+                    multiple=True,
+                ),
+            ],
+            gap="xs",
+        )
+        for role in (
+            Role.TANK,
+            Role.HEALER,
+            Role.MELEE,
+            Role.PHYSICAL_RANGED,
+            Role.MAGICAL_RANGED,
+        )
+        if players_by_role[role]
+    ]
+    return dmc.Stack([dmc.Title("Job builds", order=3), *sections], gap="md")
+
+
+def quick_build_rows(encounter: Encounter) -> list[dict[str, str | int]]:
+    """Create an editable link row for each player in roster order."""
+    return [
+        {
+            "player_id": player.player_id,
+            "job": JOB_SPECS[player.job].icon_glyph,
+            "job_name": JOB_SPECS[player.job].display_name,
+            "player_name": player.player_name,
+            "gearset_url": "",
+        }
+        for players in encounter.players_by_role().values()
+        for player in players
+    ]
+
+
+def quick_build_columns(*, editable: bool = True) -> list[dict[str, object]]:
+    """Return grid columns with gearset editing enabled or suspended."""
+    return [
+        {
+            "headerName": "Job",
+            "field": "job",
+            "tooltipField": "job_name",
+            "cellStyle": {"fontFamily": "job-icons", "fontSize": "1.4em"},
+            "width": 70,
+            "resizable": False,
+        },
+        {"headerName": "Player", "field": "player_name", "minWidth": 150, "flex": 1},
+        {
+            "headerName": "Gearset link",
+            "field": "gearset_url",
+            "editable": editable,
+            "minWidth": 240,
+            "flex": 3,
+        },
+    ]
+
+
+def quick_build_input() -> dmc.Box:
+    """Create the initially hidden, editable party gearset-link grid."""
+    return dmc.Box(
+        dmc.Stack(
+            [
+                dcc.Store(id="party-loaded-builds"),
+                dmc.Title("Quick build input", order=3),
+                dmc.Text("Paste a gearset link for each player.", c="dimmed"),
+                dag.AgGrid(
+                    id="party-quick-build-grid",
+                    rowData=[],
+                    columnDefs=quick_build_columns(),
+                    getRowId="params.data.player_id",
+                    defaultColDef={"resizable": True, "sortable": False},
+                    dashGridOptions={
+                        "theme": {"function": "mantineQuartz(themeQuartz, agGrid)"},
+                        "domLayout": "autoHeight",
+                        "singleClickEdit": True,
+                        "stopEditingWhenCellsLoseFocus": True,
+                    },
+                    style={"width": "100%"},
+                ),
+                dmc.Group(dmc.Button("Fetch gearsets", id="party-fetch-gearsets")),
+                dmc.Alert(
+                    id="party-build-warning",
+                    title="Some gearsets could not be loaded",
+                    color="yellow",
+                    withCloseButton=True,
+                    hide=True,
+                    style={"whiteSpace": "pre-line"},
+                ),
+                html.Fieldset(
+                    id="party-job-builds",
+                    style={"border": "none", "padding": 0, "margin": 0, "minWidth": 0},
+                ),
+            ],
+            gap="sm",
+        ),
+        id="party-quick-build-input",
+        style={"display": "none"},
+    )

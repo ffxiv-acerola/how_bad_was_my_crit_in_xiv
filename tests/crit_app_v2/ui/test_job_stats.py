@@ -3,16 +3,16 @@
 import dash_mantine_components as dmc
 
 from crit_app_v2.game_data import STAT_INPUTS, Role, Stats
-from crit_app_v2.ui.job_stats import _stat_input, player_analysis_job_build
+from crit_app_v2.ui.job_stats import player_analysis_job_build, stat_input
 
 
 def test_job_stat_inputs_have_labels_for_every_role():
     """Render a non-empty label for each stat input under every role."""
     for role in Role:
-        for stat, stat_input in STAT_INPUTS.items():
-            component = _stat_input(
+        for stat, limits in STAT_INPUTS.items():
+            component = stat_input(
                 value=None,
-                stat_input=stat_input,
+                stat_input=limits,
                 role=role,
                 input_id=f"{role.value}-{stat.value}",
             )
@@ -21,9 +21,9 @@ def test_job_stat_inputs_have_labels_for_every_role():
 
 def test_role_aware_main_and_speed_stat_labels():
     """Use role metadata for the dynamic main-stat and speed labels."""
-    healer_main = _stat_input(None, STAT_INPUTS[Stats.MAIN_STAT], Role.HEALER, "healer-main")
-    healer_speed = _stat_input(None, STAT_INPUTS[Stats.SPEED_STAT], Role.HEALER, "healer-speed")
-    melee_main = _stat_input(None, STAT_INPUTS[Stats.MAIN_STAT], Role.MELEE, "melee-main")
+    healer_main = stat_input(None, STAT_INPUTS[Stats.MAIN_STAT], Role.HEALER, "healer-main")
+    healer_speed = stat_input(None, STAT_INPUTS[Stats.SPEED_STAT], Role.HEALER, "healer-speed")
+    melee_main = stat_input(None, STAT_INPUTS[Stats.MAIN_STAT], Role.MELEE, "melee-main")
 
     assert healer_main.label == "Mind"
     assert healer_speed.label == "Spell speed"

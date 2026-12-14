@@ -7,7 +7,7 @@ from dash._callback import GLOBAL_CALLBACK_LIST
 from dash.exceptions import PreventUpdate
 
 from crit_app_v2 import app as app_module
-from crit_app_v2.pages import analysis, analysis_history, analytics
+from crit_app_v2.pages import analysis, analysis_history, analytics, party_analysis
 from crit_app_v2.ui.app_shell import navigation_hrefs
 
 
@@ -49,7 +49,7 @@ def test_other_paths_are_not_redirected():
 def test_every_callback_id_exists_in_the_rendered_layout(app_database):
     """All static callback Input/Output/State IDs exist in the root or new-analysis layout."""
     ids = {getattr(c, "id", None) for c in _components(app_module.app.layout)}
-    for page in (analysis, analysis_history, analytics):
+    for page in (analysis, analysis_history, analytics, party_analysis):
         ids |= {getattr(c, "id", None) for c in _components(page.layout())}
     declared = set()
     for spec in GLOBAL_CALLBACK_LIST:

@@ -9,6 +9,7 @@ from dash_iconify import DashIconify
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, Role
 from crit_app_v2.game_data.encounters import get_phase_options
+from crit_app_v2.ui.party_builds import quick_build_input
 
 _HIDDEN = {"display": "none"}
 _VISIBLE = {"display": "block"}
@@ -54,10 +55,10 @@ def phase_select_state(
     return data, "0", _VISIBLE if len(options) > 1 else _HIDDEN
 
 
-def _player_radio(player: EncounterPlayer, selected_role: Role) -> dmc.Radio:
-    """Create a radio for a player, disabled outside the selected role."""
+def _player_label(player: EncounterPlayer) -> dmc.Group:
+    """Display a player's job icon and name."""
     glyph = JOB_SPECS[player.job].icon_glyph
-    label = dmc.Group(
+    return dmc.Group(
         [
             dmc.Text(
                 glyph,
@@ -69,13 +70,74 @@ def _player_radio(player: EncounterPlayer, selected_role: Role) -> dmc.Radio:
         ],
         gap="xs",
     )
+
+
+def _player_radio(player: EncounterPlayer, selected_role: Role) -> dmc.Radio:
+    """Create a radio for a player, disabled outside the selected role."""
     return dmc.Radio(
-        label=label,
+        label=_player_label(player),
         value=str(player.player_id),
         disabled=player.role is not selected_role,
         # Mantine top-aligns the radio with its label, so the tall icon glyph
         # would otherwise sit below the radio.
         styles={"body": {"alignItems": "center"}},
+    )
+
+
+def party_fflogs_encounter_card() -> dmc.Paper:
+    """Create the FFLogs input and quick build grid for party analysis."""
+    return dmc.Paper(
+        [
+            dcc.Store(id="party-loaded-encounter"),
+            dmc.Stack(
+                [
+                    dmc.Title("Party Analysis", order=1),
+                    dmc.Text(
+                        "Analyze damage variability for the whole party and the "
+                        "likelihood of faster kill times."
+                    ),
+                    dmc.Divider(),
+                    dmc.Title("Enter log to analyze", order=3),
+                    dmc.Grid(
+                        [
+                            dmc.GridCol(
+                                dmc.TextInput(
+                                    id="party-fflogs-url",
+                                    label="Log URL",
+                                    placeholder="https://www.fflogs.com/reports/...",
+                                ),
+                                span={"base": 12, "md": 9},
+                            ),
+                            dmc.GridCol(
+                                dmc.Button(
+                                    "Submit",
+                                    id="party-fflogs-url-button",
+                                    fullWidth=True,
+                                ),
+                                span={"base": 12, "md": 3},
+                                style={"display": "flex", "alignItems": "flex-end"},
+                            ),
+                        ],
+                        gap="md",
+                    ),
+                    dmc.Title(id="party-encounter-name-time", order=3),
+                    dmc.Select(
+                        id="party-phase-select",
+                        label="Phase",
+                        data=[{"value": "0", "label": "Entire Fight"}],
+                        value="0",
+                        allowDeselect=False,
+                        w={"base": "100%", "md": "50%"},
+                        style=_HIDDEN,
+                    ),
+                    quick_build_input(),
+                ]
+            ),
+        ],
+        withBorder=True,
+        shadow="sm",
+        radius="md",
+        p="xl",
     )
 
 
