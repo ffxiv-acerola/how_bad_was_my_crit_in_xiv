@@ -2,12 +2,12 @@
 
 import pytest
 
-from crit_app_v2.analysis.preparation import (
+from crit_app_v2.game_data import Job, Role, Stats
+from crit_app_v2.player_analysis.preparation.player import (
     PreparationError,
     PreparationErrorCode,
     prepare_player_analysis,
 )
-from crit_app_v2.game_data import Job, Role, Stats
 
 
 def _values(prepared):

@@ -2,7 +2,7 @@
 
 import pytest
 
-from crit_app_v2.analysis import encounter_preparation as preparation
+from crit_app_v2.fflogs_encounters import encounter_preparation as preparation
 from crit_app_v2.game_data import Job, Role
 
 

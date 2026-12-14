@@ -3,16 +3,16 @@
 import numpy as np
 import plotly.graph_objects as go
 
-from crit_app_v2.analysis.dps_distribution import (
-    FloatArray,
-    PlayerDpsDistribution,
-    get_dps_percentile,
-    percentile_cdf,
-)
 from crit_app_v2.figures.style import (
     ACTUAL_COLOR,
     DISTRIBUTION_COLOR,
     style_player_figure,
+)
+from crit_app_v2.player_analysis.calculation.dps_distribution import (
+    FloatArray,
+    PlayerDpsDistribution,
+    get_dps_percentile,
+    percentile_cdf,
 )
 
 

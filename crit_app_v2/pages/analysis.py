@@ -5,36 +5,12 @@ import logging
 import traceback
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
-from uuid import uuid4
 
 import dash
 import dash_mantine_components as dmc
 from dash import MATCH, Input, Output, State, callback, ctx, no_update
 from dash.exceptions import PreventUpdate
 
-from crit_app_v2.analysis.dps_distribution import (
-    PlayerDpsDistribution,
-)
-from crit_app_v2.analysis.encounter_preparation import (
-    EncounterPreparationError,
-    prepare_encounter,
-)
-from crit_app_v2.analysis.player_analysis import (
-    DISCRETIZATION_LEVEL_MAP,
-)
-from crit_app_v2.analysis.preparation import (
-    PreparationError,
-    PreparationErrorCode,
-    prepare_player_analysis,
-)
-from crit_app_v2.analysis.rotation_analysis import rotation_analysis
-from crit_app_v2.analysis.rotation_table import (
-    build_rotation_table,
-)
-from crit_app_v2.analysis.saved_player_analysis import (
-    SavedPlayerAnalysisError,
-    load_saved_player_analysis,
-)
 from crit_app_v2.analysis_history import (
     build_player_history_record,
     history_from_storage,
@@ -55,18 +31,19 @@ from crit_app_v2.build_providers.build_reference import submitted_build_referenc
 # Imported for its callback registrations.
 from crit_app_v2.callbacks import gearsets as _gearset_callbacks  # noqa: F401
 from crit_app_v2.db.access import PlayerAnalysisAccess, update_access_table
-from crit_app_v2.db.analysis_blobs import save_player_analysis_blobs
 from crit_app_v2.db.encounter import save_encounter
 from crit_app_v2.db.errors import (
     PlayerAnalysisErrorRecord,
     insert_error_player_analysis,
 )
 from crit_app_v2.db.player_analysis import (
-    PlayerAnalysisCreationRecord,
-    PlayerAnalysisRecord,
+    PlayerBuildReference,
     load_player_analysis_record,
-    save_player_analysis_if_new,
     search_prior_player_analyses,
+)
+from crit_app_v2.fflogs_encounters.encounter_preparation import (
+    EncounterPreparationError,
+    prepare_encounter,
 )
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
@@ -80,6 +57,19 @@ from crit_app_v2.game_data import (
 )
 from crit_app_v2.game_data.encounters import (
     is_player_analyzeable,
+)
+from crit_app_v2.player_analysis.calculation.player_calculation import (
+    calculate_player_analysis,
+)
+from crit_app_v2.player_analysis.persistence.load import (
+    SavedPlayerAnalysisError,
+    load_saved_player_analysis,
+)
+from crit_app_v2.player_analysis.persistence.save import save_completed_player_analysis
+from crit_app_v2.player_analysis.preparation.player import (
+    PreparationError,
+    PreparationErrorCode,
+    prepare_player_analysis,
 )
 from crit_app_v2.ui.build_errors import build_error_message
 from crit_app_v2.ui.fflogs_encounter import (
@@ -98,7 +88,6 @@ from crit_app_v2.ui.metas import (
     analysis_page_title,
 )
 from crit_app_v2.ui.player_results import (
-    observed_rotation_result,
     player_result_summary,
     player_result_tabs,
     saved_rotation_result,
@@ -684,14 +673,14 @@ def analyze_and_register_rotation(
         loaded_build, selected_build_index, stats.build
     )
     reference_values = (
-        (
+        PlayerBuildReference(
             build_reference.provider,
             build_reference.url,
             build_reference.build_id,
             build_reference.index,
         )
         if build_reference
-        else (None, None, None, None)
+        else PlayerBuildReference()
     )
     if (
         loaded_build is None
@@ -730,7 +719,7 @@ def analyze_and_register_rotation(
             stats.weapon_damage,
             stats.delay,
         ):
-            reference_values = (
+            reference_values = PlayerBuildReference(
                 saved_record.job_build_provider,
                 saved_record.job_build_url,
                 saved_record.job_build_id,
@@ -759,73 +748,13 @@ def analyze_and_register_rotation(
         return f"/analysis/{prior_analysis_id}", "", no_update
 
     try:
-        rotation = build_rotation_table(prepared_analysis)
-        job_result = rotation_analysis(
-            prepared_analysis,
-            rotation.rotation_df,
-            rotation.fight_dps_time,
-            action_delta=DISCRETIZATION_LEVEL_MAP[prepared_analysis.encounter_level],
-        )
-        distribution = PlayerDpsDistribution.from_job_analysis(
-            job_result, rotation.fight_dps_time
-        )
-        _, percentile = observed_rotation_result(rotation, distribution)
-
-        analysis_id = str(uuid4())
+        calculation = calculate_player_analysis(prepared_analysis)
         analysis_datetime = datetime.datetime.now()
-        record = PlayerAnalysisRecord(
-            analysis_id=analysis_id,
-            report_id=prepared_analysis.encounter.encounter_url.report_id,
-            fight_id=prepared_analysis.encounter.fight_id_resolved,
-            phase_id=prepared_analysis.phase_id,
-            encounter_name=rotation.fight_name,
-            active_dps_time=distribution.active_dps_t,
-            job=JOB_SPECS[prepared_analysis.player_input.player.job].fflogs_name,
-            player_id=prepared_analysis.player_input.player.player_id,
-            main_stat_pre_bonus=prepared_analysis.player_input.stats.main_stat_pre_bonus,
-            main_stat=prepared_analysis.player_input.stats.main_stat,
-            main_stat_type=prepared_analysis.player_input.stats.main_stat_type,
-            secondary_stat_pre_bonus=prepared_analysis.player_input.stats.secondary_stat_pre_bonus,
-            secondary_stat=prepared_analysis.player_input.stats.secondary_stat,
-            secondary_stat_type=prepared_analysis.player_input.stats.secondary_stat_type,
-            determination=prepared_analysis.player_input.stats.determination,
-            speed=prepared_analysis.player_input.stats.speed_stat,
-            critical_hit=prepared_analysis.player_input.stats.critical_hit,
-            direct_hit=prepared_analysis.player_input.stats.direct_hit,
-            weapon_damage=prepared_analysis.player_input.stats.weapon_damage,
-            delay=prepared_analysis.player_input.stats.delay,
-            medication_amount=-1,
-            party_bonus=prepared_analysis.player_input.stats.party_bonus,
-            job_build_provider=reference_values[0],
-            job_build_url=reference_values[1],
-            job_build_id=reference_values[2],
-            job_build_index=reference_values[3],
+        outcome = save_completed_player_analysis(
+            prepared_analysis, calculation, analysis_datetime, reference_values
         )
-
-        history_record = build_player_history_record(
-            analysis_id=analysis_id,
-            analysis_datetime=analysis_datetime,
-            log_datetime=datetime.datetime.fromtimestamp(
-                rotation.fight_start_time / 1000
-            ),
-            encounter_id=prepared_analysis.encounter.encounter_id,
-            phase_id=prepared_analysis.phase_id,
-            kill_time=rotation.fight_dps_time,
-            job=prepared_analysis.player_input.player.job,
-            player_name=prepared_analysis.player_input.player.player_name,
-            percentile=percentile,
-        )
-
-        save_player_analysis_blobs(analysis_id, rotation, distribution)
-        saved_analysis_id = save_player_analysis_if_new(
-            record,
-            PlayerAnalysisCreationRecord(
-                analysis_id=analysis_id,
-                creation_ts=analysis_datetime,
-            ),
-        )
-        if saved_analysis_id != analysis_id:
-            return f"/analysis/{saved_analysis_id}", "", no_update
+        if not outcome.created:
+            return f"/analysis/{outcome.analysis_id}", "", no_update
     except Exception as error:
         error_record = PlayerAnalysisErrorRecord(
             report_id=prepared_analysis.encounter.encounter_url.report_id,
@@ -864,11 +793,23 @@ def analyze_and_register_rotation(
             )
         return no_update, _ANALYSIS_ERROR_LOGGED, no_update
 
+    rotation = calculation.rotation
+    history_record = build_player_history_record(
+        analysis_id=outcome.analysis_id,
+        analysis_datetime=analysis_datetime,
+        log_datetime=datetime.datetime.fromtimestamp(rotation.fight_start_time / 1000),
+        encounter_id=encounter.encounter_id,
+        phase_id=phase_id,
+        kill_time=rotation.fight_dps_time,
+        job=player.job,
+        player_name=player.player_name,
+        percentile=outcome.percentile,
+    )
     history = history_to_storage(
         history_from_storage(analysis_history).upsert(history_record)
     )
     return (
-        f"/analysis/{analysis_id}",
-        f"Analysis complete ({percentile:.1%}).",
+        f"/analysis/{outcome.analysis_id}",
+        f"Analysis complete ({outcome.percentile:.1%}).",
         history,
     )

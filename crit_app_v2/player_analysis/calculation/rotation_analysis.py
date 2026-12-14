@@ -5,9 +5,9 @@ from typing import cast
 import pandas as pd
 from ffxiv_stats.jobs import Healer, MagicalRanged, Melee, PhysicalRanged, Tank
 
-from crit_app_v2.analysis.dps_distribution import JobAnalysisResult
-from crit_app_v2.analysis.models import PreparedPlayerAnalysis
 from crit_app_v2.game_data import Role
+from crit_app_v2.player_analysis.calculation.dps_distribution import JobAnalysisResult
+from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 
 
 def rotation_analysis(

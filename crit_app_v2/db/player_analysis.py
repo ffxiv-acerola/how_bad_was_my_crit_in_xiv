@@ -5,14 +5,24 @@ import json
 import logging
 import sqlite3
 from contextlib import nullcontext
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, NamedTuple, cast
 
 from pydantic import BaseModel, ConfigDict
 
 from crit_app_v2.db.connection import get_connection
 from crit_app_v2.game_data import JOB_SPECS, Role
+from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 
 logger = logging.getLogger(__name__)
+
+
+class PlayerBuildReference(NamedTuple):
+    """Build provenance in the order used by the player lookup."""
+
+    provider: str | None = None
+    url: str | None = None
+    build_id: str | None = None
+    selected_index: int | None = None
 
 
 class PlayerAnalysisRecord(BaseModel):
@@ -48,6 +58,47 @@ class PlayerAnalysisRecord(BaseModel):
     job_build_index: int | None = None
     redo_dps_pdf_flag: int = 0
     redo_rotation_flag: int = 0
+
+    @classmethod
+    def from_prepared(
+        cls,
+        prepared: PreparedPlayerAnalysis,
+        analysis_id: str,
+        encounter_name: str,
+        active_dps_time: float,
+        build_reference: PlayerBuildReference,
+    ) -> "PlayerAnalysisRecord":
+        """Map validated inputs and rotation metadata to a report record."""
+        player = prepared.player_input.player
+        stats = prepared.player_input.stats
+        return cls(
+            analysis_id=analysis_id,
+            report_id=prepared.encounter.encounter_url.report_id,
+            fight_id=prepared.encounter.fight_id_resolved,
+            phase_id=prepared.phase_id,
+            encounter_name=encounter_name,
+            active_dps_time=active_dps_time,
+            job=JOB_SPECS[player.job].fflogs_name,
+            player_id=player.player_id,
+            main_stat_pre_bonus=stats.main_stat_pre_bonus,
+            main_stat=stats.main_stat,
+            main_stat_type=stats.main_stat_type,
+            secondary_stat_pre_bonus=stats.secondary_stat_pre_bonus,
+            secondary_stat=stats.secondary_stat,
+            secondary_stat_type=stats.secondary_stat_type,
+            determination=stats.determination,
+            speed=stats.speed_stat,
+            critical_hit=stats.critical_hit,
+            direct_hit=stats.direct_hit,
+            weapon_damage=stats.weapon_damage,
+            delay=stats.delay,
+            medication_amount=-1,
+            party_bonus=stats.party_bonus,
+            job_build_provider=build_reference.provider,
+            job_build_url=build_reference.url,
+            job_build_id=build_reference.build_id,
+            job_build_index=build_reference.selected_index,
+        )
 
     def to_row(self) -> tuple[object, ...]:
         """Map the validated record to the legacy report table column order."""

@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from crit_app_v2.analysis import rotation_table
-from crit_app_v2.analysis.models import PlayerAnalysisInput
-from crit_app_v2.analysis.rotation_table import build_rotation_table
 from crit_app_v2.game_data import Job, Role
 from crit_app_v2.game_data.encounters import ENCOUNTER_PHASES
+from crit_app_v2.player_analysis.calculation import rotation_table
+from crit_app_v2.player_analysis.calculation.rotation_table import build_rotation_table
+from crit_app_v2.player_analysis.preparation.models import PlayerAnalysisInput
 
 
 @pytest.fixture

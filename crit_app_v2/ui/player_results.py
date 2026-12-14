@@ -6,19 +6,18 @@ import dash_mantine_components as dmc
 from dash import dcc
 from dash_iconify import DashIconify
 
-from crit_app_v2.analysis.dps_distribution import (
-    PlayerDpsDistribution,
-    get_dps_percentile,
-    percentile_cdf,
-)
-from crit_app_v2.analysis.rotation_table import RotationTableResult
-from crit_app_v2.analysis.saved_player_analysis import SavedPlayerAnalysis
 from crit_app_v2.figures.player_actions import make_action_box_and_whisker_figure
 from crit_app_v2.figures.player_rotation import (
     make_rotation_pdf_figure,
     percentile_to_dps,
 )
 from crit_app_v2.figures.style import ACTUAL_COLOR
+from crit_app_v2.player_analysis.calculation.dps_distribution import (
+    PlayerDpsDistribution,
+    observed_rotation_result,
+    percentile_cdf,
+)
+from crit_app_v2.player_analysis.persistence.load import SavedPlayerAnalysis
 
 logger = logging.getLogger(__name__)
 
@@ -44,17 +43,6 @@ def rotation_percentile_text(percentile: float) -> str:
         if percentile <= upper_bound:
             return message
     return "Personally blessed by Yoshi-P himself."
-
-
-def observed_rotation_result(
-    rotation: RotationTableResult, distribution: PlayerDpsDistribution
-) -> tuple[float, float]:
-    """Return filtered observed DPS and its percentile as a fraction."""
-    dps = float(rotation.action_dps["amount"].sum())
-    percentile = get_dps_percentile(
-        dps, distribution.rotation_dps_distribution, distribution.rotation_dps_support
-    )
-    return dps, percentile / 100
 
 
 def saved_rotation_result(saved: SavedPlayerAnalysis) -> tuple[float, float] | None:

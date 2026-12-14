@@ -73,7 +73,9 @@ def _submit(**overrides):
 def stored_encounter(monkeypatch):
     """Serve the trusted encounter from the database layer."""
     encounter = _encounter()
-    monkeypatch.setattr("crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _report, _fight: encounter)
+    monkeypatch.setattr(
+        "crit_app_v2.fflogs_encounters.encounter_preparation.load_encounter", lambda _report, _fight: encounter
+    )
     return encounter
 
 
@@ -133,7 +135,7 @@ def test_unavailable_server_encounter_is_rejected(monkeypatch, no_prior_work, fa
             raise failure
         return None
 
-    monkeypatch.setattr("crit_app_v2.analysis.encounter_preparation.load_encounter", load)
+    monkeypatch.setattr("crit_app_v2.fflogs_encounters.encounter_preparation.load_encounter", load)
 
     assert _submit() == (dash.no_update, UNAVAILABLE, dash.no_update)
     if failure is not None:
@@ -145,7 +147,7 @@ def test_unavailable_server_encounter_is_rejected(monkeypatch, no_prior_work, fa
 def test_unsupported_encounter_is_rejected(monkeypatch, no_prior_work):
     """Reject encounters that are not player-analyzeable."""
     monkeypatch.setattr(
-        "crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _r, _f: _encounter(encounter_id=-1)
+        "crit_app_v2.fflogs_encounters.encounter_preparation.load_encounter", lambda _r, _f: _encounter(encounter_id=-1)
     )
 
     assert _submit() == (dash.no_update, UNAVAILABLE, dash.no_update)
@@ -175,7 +177,8 @@ def test_malformed_phase_is_rejected(phase, stored_encounter, no_prior_work):
 def test_phase_not_offered_for_the_encounter_is_rejected(monkeypatch, no_prior_work):
     """Reject a phase when the encounter has no unreached-phase information to clamp it."""
     monkeypatch.setattr(
-        "crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _r, _f: _encounter(last_phase_index=None)
+        "crit_app_v2.fflogs_encounters.encounter_preparation.load_encounter",
+        lambda _r, _f: _encounter(last_phase_index=None),
     )
 
     assert _submit(selected_phase="3") == (dash.no_update, BAD_PHASE, dash.no_update)
@@ -374,7 +377,7 @@ def test_rotation_failure_is_logged_and_reported(monkeypatch, new_analysis):
     def fail(_prepared):
         raise RuntimeError("fflogs exploded")
 
-    monkeypatch.setattr(analysis, "build_rotation_table", fail)
+    monkeypatch.setattr(analysis, "calculate_player_analysis", fail)
     monkeypatch.setattr(analysis, "insert_error_player_analysis", logged.append)
 
     assert _submit() == (
@@ -395,7 +398,7 @@ def test_error_logging_failure_does_not_claim_it_was_logged(monkeypatch, new_ana
     def fail_logging(_record):
         raise OSError("db locked")
 
-    monkeypatch.setattr(analysis, "build_rotation_table", fail)
+    monkeypatch.setattr(analysis, "calculate_player_analysis", fail)
     monkeypatch.setattr(analysis, "insert_error_player_analysis", fail_logging)
 
     assert _submit() == (

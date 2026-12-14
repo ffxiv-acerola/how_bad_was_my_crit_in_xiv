@@ -5,8 +5,8 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from crit_app_v2.analysis.rotation_analysis import rotation_analysis
 from crit_app_v2.game_data import Job, Role
+from crit_app_v2.player_analysis.calculation.rotation_analysis import rotation_analysis
 
 
 class _FakeJobAnalysis:
@@ -42,7 +42,7 @@ def test_rotation_analysis_dispatches_by_validated_role(
     expected: str,
 ) -> None:
     """Construct the matching stats job and attach its rotation data."""
-    import crit_app_v2.analysis.rotation_analysis as module
+    import crit_app_v2.player_analysis.calculation.rotation_analysis as module
 
     for role_name, class_name in (
         ("healer", "Healer"),
@@ -92,7 +92,7 @@ def test_job_analysis_receives_the_prepared_stats(
     monkeypatch: pytest.MonkeyPatch, make_prepared, role: Role, job: Job
 ) -> None:
     """Pass the party-bonused main stat, the pre-bonus attack power, delay and level to the analyzer."""
-    import crit_app_v2.analysis.rotation_analysis as module
+    import crit_app_v2.player_analysis.calculation.rotation_analysis as module
 
     captured: list[_FakeJobAnalysis] = []
 
@@ -122,7 +122,7 @@ def test_job_analysis_receives_the_prepared_stats(
 
 def test_rotation_options_are_passed_through(monkeypatch: pytest.MonkeyPatch, make_prepared) -> None:
     """Forward the discretization and MGF options to ``attach_rotation``."""
-    import crit_app_v2.analysis.rotation_analysis as module
+    import crit_app_v2.player_analysis.calculation.rotation_analysis as module
 
     monkeypatch.setattr(module, "Melee", lambda *_a, **kwargs: _FakeJobAnalysis("melee", **kwargs))
 

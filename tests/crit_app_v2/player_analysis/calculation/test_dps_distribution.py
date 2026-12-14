@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from crit_app_v2.analysis.dps_distribution import (
+from crit_app_v2.player_analysis.calculation.dps_distribution import (
     ActionDistribution,
     PlayerDpsDistribution,
     _reduce_distribution,

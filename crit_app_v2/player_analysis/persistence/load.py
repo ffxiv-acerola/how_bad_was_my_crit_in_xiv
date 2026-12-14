@@ -4,24 +4,11 @@ import logging
 import traceback
 from dataclasses import dataclass
 
-from crit_app_v2.analysis.dps_distribution import PlayerDpsDistribution
-from crit_app_v2.analysis.models import (
-    PlayerAnalysisInput,
-    PlayerAnalysisStats,
-    PreparedPlayerAnalysis,
-)
-from crit_app_v2.analysis.player_analysis import DISCRETIZATION_LEVEL_MAP
-from crit_app_v2.analysis.rotation_analysis import rotation_analysis
-from crit_app_v2.analysis.rotation_table import (
-    RotationTableResult,
-    build_rotation_table,
-)
 from crit_app_v2.build_providers.models import ValidatedRoleBuild
 from crit_app_v2.build_providers.saved_url import saved_build_url
 from crit_app_v2.db.analysis_blobs import (
     load_distribution_blob,
     load_rotation_blob,
-    save_distribution_blob,
     save_rotation_blob,
 )
 from crit_app_v2.db.encounter import load_encounter
@@ -38,6 +25,22 @@ from crit_app_v2.db.player_analysis import (
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, ROLE_SPECS
 from crit_app_v2.game_data.encounters import get_encounter_spec
+from crit_app_v2.player_analysis.calculation.dps_distribution import (
+    PlayerDpsDistribution,
+)
+from crit_app_v2.player_analysis.calculation.player_calculation import (
+    calculate_player_analysis,
+)
+from crit_app_v2.player_analysis.calculation.rotation_table import (
+    RotationTableResult,
+    build_rotation_table,
+)
+from crit_app_v2.player_analysis.persistence.save import save_player_distribution
+from crit_app_v2.player_analysis.preparation.models import (
+    PlayerAnalysisInput,
+    PlayerAnalysisStats,
+    PreparedPlayerAnalysis,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -204,16 +207,8 @@ def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
             rotation = load_rotation_blob(analysis_id)
 
         if record.redo_dps_pdf_flag:
-            job_result = rotation_analysis(
-                prepared,
-                rotation.rotation_df,
-                rotation.fight_dps_time,
-                action_delta=DISCRETIZATION_LEVEL_MAP[prepared.encounter_level],
-            )
-            distribution = PlayerDpsDistribution.from_job_analysis(
-                job_result, rotation.fight_dps_time
-            )
-            save_distribution_blob(analysis_id, distribution)
+            calculation = calculate_player_analysis(prepared, rotation=rotation)
+            distribution = save_player_distribution(analysis_id, calculation)
             unflag_report_recompute(analysis_id)
         else:
             distribution = load_distribution_blob(analysis_id)

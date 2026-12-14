@@ -8,9 +8,11 @@ from glob import escape
 from pathlib import Path
 from typing import cast
 
-from crit_app_v2.analysis.dps_distribution import PlayerDpsDistribution
-from crit_app_v2.analysis.rotation_table import RotationTableResult
 from crit_app_v2.config import BLOB_URI
+from crit_app_v2.player_analysis.calculation.dps_distribution import (
+    PlayerDpsDistribution,
+)
+from crit_app_v2.player_analysis.calculation.rotation_table import RotationTableResult
 
 
 def save_player_analysis_blobs(

@@ -9,11 +9,6 @@ import pandas as pd
 import pytest
 from pydantic import AnyHttpUrl
 
-from crit_app_v2.analysis.saved_player_analysis import (
-    SavedEncounterSelection,
-    SavedJobBuild,
-    SavedPlayerAnalysisError,
-)
 from crit_app_v2.analysis_history import history_from_storage
 from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import (
@@ -22,6 +17,11 @@ from crit_app_v2.fflogs_encounters.models import (
     EncounterUrl,
 )
 from crit_app_v2.game_data import Job, Role
+from crit_app_v2.player_analysis.persistence.load import (
+    SavedEncounterSelection,
+    SavedJobBuild,
+    SavedPlayerAnalysisError,
+)
 from crit_app_v2.ui.fflogs_encounter import encounter_to_store
 
 with patch("dash.register_page"):
@@ -101,7 +101,9 @@ def test_analysis_callback_completes_rotation_and_persists_result(
 ) -> None:
     """Save a new result or redirect when a concurrent request saved it first."""
     encounter = _encounter()
-    monkeypatch.setattr("crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _report, _fight: encounter)
+    monkeypatch.setattr(
+        "crit_app_v2.fflogs_encounters.encounter_preparation.load_encounter", lambda _report, _fight: encounter
+    )
     prior_searches: list[tuple] = []
 
     def search_prior(*args):
@@ -117,9 +119,11 @@ def test_analysis_callback_completes_rotation_and_persists_result(
         fight_name="Black Cat",
         fight_start_time=0,
     )
-    monkeypatch.setattr("crit_app_v2.pages.analysis.build_rotation_table", lambda _prepared: rotation)
     monkeypatch.setattr(
-        "crit_app_v2.pages.analysis.rotation_analysis",
+        "crit_app_v2.player_analysis.calculation.player_calculation.build_rotation_table", lambda _prepared: rotation
+    )
+    monkeypatch.setattr(
+        "crit_app_v2.player_analysis.calculation.player_calculation.rotation_analysis",
         lambda *_args, **_kwargs: SimpleNamespace(
             t=100.0,
             rotation_mean=100.0,
@@ -137,15 +141,15 @@ def test_analysis_callback_completes_rotation_and_persists_result(
         ),
     )
     saved_records = []
-    monkeypatch.setattr("crit_app_v2.pages.analysis.save_player_analysis_blobs", lambda *args: None)
+    monkeypatch.setattr("crit_app_v2.player_analysis.persistence.save.save_player_analysis_blobs", lambda *args: None)
 
     def save_if_new(record, creation):
         saved_records.append(record)
         assert creation.analysis_id == record.analysis_id
         return existing_id or record.analysis_id
 
-    monkeypatch.setattr("crit_app_v2.pages.analysis.save_player_analysis_if_new", save_if_new)
-    monkeypatch.setattr("crit_app_v2.pages.analysis.uuid4", lambda: "new-id")
+    monkeypatch.setattr("crit_app_v2.player_analysis.persistence.save.save_player_analysis_if_new", save_if_new)
+    monkeypatch.setattr("crit_app_v2.player_analysis.persistence.save.uuid4", lambda: "new-id")
 
     loaded = {
         "build_provider": "xivgear.app",
@@ -195,7 +199,9 @@ def test_analysis_callback_completes_rotation_and_persists_result(
 def test_analysis_callback_redirects_to_existing_analysis(monkeypatch, needs_recalculation) -> None:
     """Redirect to an existing matching analysis even when it needs recomputation."""
     encounter = _encounter()
-    monkeypatch.setattr("crit_app_v2.analysis.encounter_preparation.load_encounter", lambda _report, _fight: encounter)
+    monkeypatch.setattr(
+        "crit_app_v2.fflogs_encounters.encounter_preparation.load_encounter", lambda _report, _fight: encounter
+    )
     monkeypatch.setattr(
         "crit_app_v2.pages.analysis.search_prior_player_analyses",
         lambda *_args: ("prior-id", needs_recalculation),
@@ -208,7 +214,7 @@ def test_analysis_callback_rejects_stale_fflogs_url(monkeypatch) -> None:
     """Require a URL resubmit when the input no longer matches the loaded fight."""
     encounter = _encounter()
     monkeypatch.setattr(
-        "crit_app_v2.analysis.encounter_preparation.load_encounter",
+        "crit_app_v2.fflogs_encounters.encounter_preparation.load_encounter",
         lambda *_args: pytest.fail("stale URL should be rejected before database access"),
     )
 

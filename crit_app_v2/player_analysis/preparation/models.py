@@ -5,8 +5,6 @@
 - ``PlayerAnalysisInput``: pairs a player with stats that match their job and role.
 - ``PreparedPlayerAnalysis``: validates the player's roster membership and
   encounter context, including phase and level.
-- ``PreparedPartyAnalysis``: validates encounter context and requires one
-  matching player input for each member of the encounter roster.
 """
 
 from typing import ClassVar
@@ -172,58 +170,4 @@ class PreparedPlayerAnalysis(BaseModel):
         )
         if self.player_input.player not in self.encounter.players:
             raise ValueError("The selected player is not part of this encounter.")
-        return self
-
-
-class PreparedPartyAnalysis(BaseModel):
-    """Validated encounter context and one build for each roster player."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
-
-    encounter: Encounter
-    phase_id: int = Field(ge=0)
-    encounter_level: int = Field(gt=0)
-    players: tuple[PlayerAnalysisInput, ...]
-
-    def player_analyses(self) -> tuple[PreparedPlayerAnalysis, ...]:
-        """Build each player's analysis using this party's encounter context.
-
-        Returns
-        -------
-        tuple[PreparedPlayerAnalysis, ...]
-            Player inputs in party order, with the shared encounter, phase, and level.
-
-        Raises
-        ------
-        pydantic.ValidationError
-            If the encounter is not supported for player analysis.
-        """
-        return tuple(
-            PreparedPlayerAnalysis(
-                encounter=self.encounter,
-                phase_id=self.phase_id,
-                encounter_level=self.encounter_level,
-                player_input=player,
-            )
-            for player in self.players
-        )
-
-    @model_validator(mode="after")
-    def validate_party(self) -> "PreparedPartyAnalysis":
-        """Require an unambiguous roster and exactly one matching input per player."""
-        _validate_encounter_context(
-            self.encounter, self.phase_id, self.encounter_level, party=True
-        )
-        roster = self.encounter.players
-        roster_ids = [player.player_id for player in roster]
-        input_ids = [entry.player.player_id for entry in self.players]
-        if not roster or len(set(roster_ids)) != len(roster_ids):
-            raise ValueError("The encounter roster must contain unique players.")
-        if len(set(input_ids)) != len(input_ids) or set(input_ids) != set(roster_ids):
-            raise ValueError(
-                "Party inputs must include every encounter player exactly once."
-            )
-        for entry in self.players:
-            if entry.player not in roster:
-                raise ValueError("A party player does not match the encounter roster.")
         return self

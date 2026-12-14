@@ -7,13 +7,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from crit_app_v2.analysis.dps_distribution import PlayerDpsDistribution
 from crit_app_v2.db.analysis_blobs import (
     load_distribution_blob,
     load_rotation_blob,
     save_player_analysis_blobs,
     save_rotation_blob,
 )
+from crit_app_v2.player_analysis.calculation.dps_distribution import PlayerDpsDistribution
 
 
 def test_blob_writer_saves_rotation_and_reduced_distribution(

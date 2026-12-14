@@ -1,11 +1,16 @@
 """Validated and compact DPS distribution data for player analyses."""
 
 from collections.abc import Mapping
-from typing import ClassVar, Protocol, cast
+from typing import TYPE_CHECKING, ClassVar, Protocol, cast
 
 import numpy as np
 import numpy.typing as npt
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+if TYPE_CHECKING:
+    from crit_app_v2.player_analysis.calculation.rotation_table import (
+        RotationTableResult,
+    )
 
 FloatArray = npt.NDArray[np.float64]
 _DENSITY_RELATIVE_CUTOFF = 1e-6
@@ -239,3 +244,14 @@ def get_dps_percentile(
     cumulative = percentile_cdf(distribution, support)
     index = int(np.abs(support - dps).argmin())
     return float(cumulative[index] * 100)
+
+
+def observed_rotation_result(
+    rotation: "RotationTableResult", distribution: PlayerDpsDistribution
+) -> tuple[float, float]:
+    """Return filtered observed DPS and its percentile as a fraction."""
+    dps = float(rotation.action_dps["amount"].sum())
+    percentile = get_dps_percentile(
+        dps, distribution.rotation_dps_distribution, distribution.rotation_dps_support
+    )
+    return dps, percentile / 100

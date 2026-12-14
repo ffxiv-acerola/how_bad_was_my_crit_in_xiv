@@ -3,13 +3,13 @@
 import pytest
 from pydantic import AnyHttpUrl
 
-from crit_app_v2.analysis.player_analysis import compute_party_bonus, correct_final_phase
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
     EncounterPlayer,
     EncounterUrl,
 )
 from crit_app_v2.game_data import Job, Role
+from crit_app_v2.player_analysis.preparation.helpers import compute_party_bonus, correct_final_phase
 
 
 def _encounter(roles: list[Role]) -> Encounter:

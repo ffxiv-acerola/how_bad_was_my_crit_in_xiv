@@ -11,7 +11,6 @@ import pandas as pd
 import pytest
 from pydantic import AnyHttpUrl
 
-from crit_app_v2.analysis import saved_player_analysis as saved
 from crit_app_v2.db import analysis_blobs, connection
 from crit_app_v2.db.encounter import load_encounter, save_encounter
 from crit_app_v2.db.player_analysis import (
@@ -23,6 +22,11 @@ from crit_app_v2.db.schema import create_tables
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer, EncounterUrl
 from crit_app_v2.game_data import Job, Role
 from crit_app_v2.game_data.encounters import get_encounter_spec
+from crit_app_v2.player_analysis.calculation import player_calculation
+from crit_app_v2.player_analysis.calculation.dps_distribution import PlayerDpsDistribution
+from crit_app_v2.player_analysis.persistence import load as saved
+from crit_app_v2.player_analysis.persistence import save as save_player_analysis
+from crit_app_v2.player_analysis.preparation.helpers import DISCRETIZATION_LEVEL_MAP
 
 
 def _rotation(label: str) -> SimpleNamespace:
@@ -101,8 +105,13 @@ def saved_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
             job_build_provider="etro.gg",
         )
     )
-    for name in ("load_rotation_blob", "load_distribution_blob", "save_rotation_blob", "save_distribution_blob"):
+    for name in ("load_rotation_blob", "load_distribution_blob", "save_rotation_blob"):
         monkeypatch.setattr(saved, name, partial(getattr(analysis_blobs, name), blob_uri=tmp_path))
+    monkeypatch.setattr(
+        save_player_analysis,
+        "save_distribution_blob",
+        partial(analysis_blobs.save_distribution_blob, blob_uri=tmp_path),
+    )
     return tmp_path
 
 
@@ -130,7 +139,7 @@ def test_saved_analysis_restores_selected_xivgear_link(saved_database: Path):
     )
     analysis_blobs.save_rotation_blob("saved-id", _rotation("saved"), saved_database)
     analysis_blobs.save_distribution_blob(
-        "saved-id", saved.PlayerDpsDistribution.from_job_analysis(_job_result(), 100), saved_database
+        "saved-id", PlayerDpsDistribution.from_job_analysis(_job_result(), 100), saved_database
     )
     result = saved.load_saved_player_analysis("saved-id")
     assert result is not None
@@ -148,7 +157,7 @@ def test_saved_analysis_recomputes_only_flagged_blobs(
     """Use flagged work in order and persist only the corresponding replacements."""
     _set_flags(rotation_flag, distribution_flag)
     old_rotation = _rotation("old")
-    old_distribution = saved.PlayerDpsDistribution.from_job_analysis(_job_result(), 100)
+    old_distribution = PlayerDpsDistribution.from_job_analysis(_job_result(), 100)
     if not rotation_flag:
         analysis_blobs.save_rotation_blob("saved-id", old_rotation, saved_database)
     if not distribution_flag:
@@ -157,11 +166,11 @@ def test_saved_analysis_recomputes_only_flagged_blobs(
     calculations = []
     monkeypatch.setattr(saved, "build_rotation_table", lambda prepared: builds.append(prepared) or _rotation("new"))
 
-    def calculate(prepared, rotation_df, fight_time, *, action_delta):
+    def calculate(prepared, rotation_df, fight_time, *, action_delta, **_kwargs):
         calculations.append((prepared, rotation_df.iloc[0, 0], fight_time, action_delta))
         return _job_result()
 
-    monkeypatch.setattr(saved, "rotation_analysis", calculate)
+    monkeypatch.setattr(player_calculation, "rotation_analysis", calculate)
     result = saved.load_saved_player_analysis("saved-id")
     assert result is not None
     assert result.job_build.job_build_url == "https://etro.gg/gearset/build-id"
@@ -178,11 +187,11 @@ def test_saved_analysis_recomputes_only_flagged_blobs(
         assert calculations[0][1] == ("new" if rotation_flag else "old")
         encounter_spec = get_encounter_spec(result.encounter_selection.encounter.encounter_id)
         assert encounter_spec is not None
-        assert calculations[0][3] == saved.DISCRETIZATION_LEVEL_MAP[encounter_spec.level]
+        assert calculations[0][3] == DISCRETIZATION_LEVEL_MAP[encounter_spec.level]
     record = load_player_analysis_record("saved-id")
     assert record is not None
     assert (record.redo_rotation_flag, record.redo_dps_pdf_flag) == (0, 0)
-    assert isinstance(analysis_blobs.load_distribution_blob("saved-id", saved_database), saved.PlayerDpsDistribution)
+    assert isinstance(analysis_blobs.load_distribution_blob("saved-id", saved_database), PlayerDpsDistribution)
 
     # A subsequent visit must reuse both v2 blobs without another calculation.
     again = saved.load_saved_player_analysis("saved-id")
@@ -196,13 +205,13 @@ def test_failed_distribution_write_preserves_retry_flag(saved_database: Path, mo
     _set_flags(1, 1)
     builds = []
     monkeypatch.setattr(saved, "build_rotation_table", lambda prepared: builds.append(prepared) or _rotation("new"))
-    monkeypatch.setattr(saved, "rotation_analysis", lambda *_args, **_kwargs: _job_result())
-    writer = saved.save_distribution_blob
+    monkeypatch.setattr(player_calculation, "rotation_analysis", lambda *_args, **_kwargs: _job_result())
+    writer = save_player_analysis.save_distribution_blob
 
     def fail_write(*_args):
         raise OSError("disk full")
 
-    monkeypatch.setattr(saved, "save_distribution_blob", fail_write)
+    monkeypatch.setattr(save_player_analysis, "save_distribution_blob", fail_write)
     with pytest.raises(saved.SavedPlayerAnalysisError) as failure:
         saved.load_saved_player_analysis("saved-id")
     assert isinstance(failure.value.__cause__, OSError)
@@ -210,7 +219,7 @@ def test_failed_distribution_write_preserves_retry_flag(saved_database: Path, mo
     record = load_player_analysis_record("saved-id")
     assert record is not None
     assert (record.redo_rotation_flag, record.redo_dps_pdf_flag) == (0, 1)
-    monkeypatch.setattr(saved, "save_distribution_blob", writer)
+    monkeypatch.setattr(save_player_analysis, "save_distribution_blob", writer)
     assert saved.load_saved_player_analysis("saved-id") is not None
     assert len(builds) == 1
     record = load_player_analysis_record("saved-id")
@@ -227,7 +236,7 @@ def test_failed_rotation_write_preserves_both_flags(saved_database: Path, monkey
 
     monkeypatch.setattr(saved, "save_rotation_blob", fail_write)
     monkeypatch.setattr(
-        saved, "rotation_analysis", lambda *_args, **_kwargs: pytest.fail("must not compute distribution")
+        player_calculation, "rotation_analysis", lambda *_args, **_kwargs: pytest.fail("must not compute distribution")
     )
     with pytest.raises(saved.SavedPlayerAnalysisError) as failure:
         saved.load_saved_player_analysis("saved-id")
@@ -288,7 +297,7 @@ def test_saved_analysis_uses_recorded_bonus_after_roster_refresh(
         return _rotation("recomputed")
 
     monkeypatch.setattr(saved, "build_rotation_table", build_rotation)
-    monkeypatch.setattr(saved, "rotation_analysis", lambda *_args, **_kwargs: _job_result())
+    monkeypatch.setattr(player_calculation, "rotation_analysis", lambda *_args, **_kwargs: _job_result())
 
     result = saved.load_saved_player_analysis("saved-id")
 

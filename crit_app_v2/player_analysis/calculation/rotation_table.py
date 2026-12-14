@@ -4,10 +4,10 @@ from typing import Protocol, cast
 
 import pandas as pd
 
-from crit_app_v2.analysis.models import PreparedPlayerAnalysis
 from crit_app_v2.fflogs_encounters.client import fflogs_headers
 from crit_app_v2.game_data import JOB_SPECS
 from crit_app_v2.game_data.encounters import ENCOUNTER_PHASES
+from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 from fflogs_rotation.job_data.data import (
     critical_hit_rate_table,
     damage_buff_table,

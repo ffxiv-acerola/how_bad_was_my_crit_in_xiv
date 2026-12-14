@@ -6,8 +6,6 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
-from crit_app_v2.analysis.dps_distribution import PlayerDpsDistribution, percentile_cdf
-from crit_app_v2.analysis.rotation_table import RotationTableResult
 from crit_app_v2.figures.player_rotation import percentile_to_dps
 from crit_app_v2.figures.style import (
     ACTUAL_COLOR,
@@ -15,6 +13,11 @@ from crit_app_v2.figures.style import (
     DISTRIBUTION_FILL,
     style_player_figure,
 )
+from crit_app_v2.player_analysis.calculation.dps_distribution import (
+    PlayerDpsDistribution,
+    percentile_cdf,
+)
+from crit_app_v2.player_analysis.calculation.rotation_table import RotationTableResult
 
 
 def make_action_percentile_df(

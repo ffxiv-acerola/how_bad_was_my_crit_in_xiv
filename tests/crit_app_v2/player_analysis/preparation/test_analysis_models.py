@@ -5,13 +5,7 @@ from dataclasses import replace
 import pytest
 from pydantic import AnyHttpUrl, ValidationError
 
-import crit_app_v2.analysis.models as analysis_models
-from crit_app_v2.analysis.models import (
-    PlayerAnalysisInput,
-    PlayerAnalysisStats,
-    PreparedPartyAnalysis,
-    PreparedPlayerAnalysis,
-)
+import crit_app_v2.player_analysis.preparation.models as analysis_models
 from crit_app_v2.build_providers.models import RoleBuildStatsModel, ValidatedRoleBuild
 from crit_app_v2.fflogs_encounters.models import (
     Encounter,
@@ -19,6 +13,12 @@ from crit_app_v2.fflogs_encounters.models import (
     EncounterUrl,
 )
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
+from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
+from crit_app_v2.player_analysis.preparation.models import (
+    PlayerAnalysisInput,
+    PlayerAnalysisStats,
+    PreparedPlayerAnalysis,
+)
 
 
 def _validated_build(role: Role) -> ValidatedRoleBuild:
