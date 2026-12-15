@@ -6,7 +6,7 @@ from dash import dcc, html
 
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, ROLE_SPECS, STAT_INPUTS, Role, Stats
-from crit_app_v2.ui.job_stats import stat_input
+from crit_app_v2.ui.job_stats import job_stats_guidance, stat_input
 
 _STAT_ORDER = (
     Stats.MAIN_STAT,
@@ -200,7 +200,14 @@ def quick_build_input() -> dmc.Box:
                         [
                             dmc.Group(
                                 [
-                                    dmc.Title("Job builds", order=3),
+                                    dmc.Group(
+                                        [
+                                            dmc.Title("Job builds", order=3),
+                                            job_stats_guidance("party-job-stats-info"),
+                                        ],
+                                        gap="xs",
+                                        align="center",
+                                    ),
                                     dmc.Button(
                                         "Expand all",
                                         id="party-toggle-builds",

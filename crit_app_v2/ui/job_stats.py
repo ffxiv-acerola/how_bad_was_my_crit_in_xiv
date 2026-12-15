@@ -17,6 +17,34 @@ from crit_app_v2.ui.gearset_manager import gearset_manager
 ROLE_OPTIONS = [{"label": role.value, "value": role.value} for role in Role]
 
 
+def job_stats_guidance(button_id: str) -> dmc.Tooltip:
+    """Create the shared, accessible stat-entry guidance tooltip."""
+    return dmc.Tooltip(
+        dmc.ActionIcon(
+            children=DashIconify(icon="tabler:info-circle", width=16),
+            id=button_id,
+            buttonProps={"aria-label": "Job stat input guidance"},
+            variant="subtle",
+            color="gray",
+            size="sm",
+        ),
+        label=dmc.List(
+            [
+                dmc.ListItem(
+                    "Do not include the party composition bonus in main stat."
+                ),
+                dmc.ListItem("Include any food stat bonuses."),
+                dmc.ListItem("Include any potions."),
+            ],
+            size="sm",
+            spacing="xs",
+        ),
+        withArrow=True,
+        multiline=True,
+        w=280,
+    )
+
+
 def stat_input(
     value: int | None,
     stat_input: StatInput,
@@ -74,28 +102,7 @@ def _create_stat_grid(
             dmc.Group(
                 [
                     dmc.Title("Job stats", order=3),
-                    dmc.Tooltip(
-                        dmc.ActionIcon(
-                            children=DashIconify(icon="tabler:info-circle", width=16),
-                            id="job-stats-info",
-                            buttonProps={"aria-label": "Job stat input guidance"},
-                            variant="subtle",
-                            color="gray",
-                            size="sm",
-                        ),
-                        label=dmc.List(
-                            [
-                                dmc.ListItem("Do not include 5% bonus to main stat."),
-                                dmc.ListItem("Include any food stat bonuses."),
-                                dmc.ListItem("Include any potions."),
-                            ],
-                            size="sm",
-                            spacing="xs",
-                        ),
-                        withArrow=True,
-                        multiline=True,
-                        w=280,
-                    ),
+                    job_stats_guidance("job-stats-info"),
                     dmc.Box(id="loaded-gearset-badge"),
                 ],
                 align="center",

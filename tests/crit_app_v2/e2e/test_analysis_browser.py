@@ -206,6 +206,8 @@ def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server
     page.locator("#party-fflogs-url").fill(LOG_URL.replace("fight=7", "fight=8"))
     page.locator("#party-fflogs-url-button").click()
     builds = page.locator("#party-job-builds")
+    builds.get_by_role("button", name="Job stat input guidance").hover()
+    expect(page.get_by_text("Do not include the party composition bonus in main stat.")).to_be_visible()
     first_player = builds.get_by_role("button", name=re.compile("Browser Tester"))
     expect(first_player).to_contain_text("Incomplete")
     expect(builds.get_by_role("heading")).to_have_text(

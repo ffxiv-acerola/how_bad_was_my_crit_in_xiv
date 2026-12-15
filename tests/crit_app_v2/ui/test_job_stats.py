@@ -1,9 +1,11 @@
 """Tests for role-aware job-stat form labels."""
 
 import dash_mantine_components as dmc
+import pytest
 
 from crit_app_v2.game_data import STAT_INPUTS, Role, Stats
 from crit_app_v2.ui.job_stats import player_analysis_job_build, stat_input
+from crit_app_v2.ui.party_builds import quick_build_input
 
 
 def test_job_stat_inputs_have_labels_for_every_role():
@@ -30,10 +32,15 @@ def test_role_aware_main_and_speed_stat_labels():
     assert melee_main.label == "Strength/Dexterity"
 
 
-def test_job_stats_guidance_is_in_accessible_info_tooltip():
-    """Show stat-entry guidance in a labeled info tooltip, not inline text."""
-    component = player_analysis_job_build()
-    info_button = next(item for item in component._traverse() if getattr(item, "id", None) == "job-stats-info")
+@pytest.mark.parametrize(
+    ("builder", "button_id"),
+    [(player_analysis_job_build, "job-stats-info"), (quick_build_input, "party-job-stats-info")],
+    ids=["player", "party"],
+)
+def test_job_stats_guidance_is_in_accessible_info_tooltip(builder, button_id):
+    """Expose shared stat-entry guidance with a labeled info button on both forms."""
+    component = builder()
+    info_button = next(item for item in component._traverse() if getattr(item, "id", None) == button_id)
     tooltip = next(
         item for item in component._traverse() if isinstance(item, dmc.Tooltip) and item.children is info_button
     )
