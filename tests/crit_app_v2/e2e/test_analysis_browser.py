@@ -220,7 +220,7 @@ def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server
     expect(builds.get_by_label("Mind")).to_have_count(1)
     expect(builds.get_by_label("Spell speed")).to_have_count(2)
     expect(builds.get_by_label("Skill speed")).to_have_count(4)
-    melee_stats = builds.get_by_label("Strength/Dexterity")
+    melee_stats = builds.get_by_label("Dexterity")
     melee_stats.nth(0).fill("4000")
     melee_stats.nth(1).fill("4100")
     expect(melee_stats.nth(0)).to_have_value("4,000")

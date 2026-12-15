@@ -5,7 +5,14 @@ import dash_mantine_components as dmc
 from dash import dcc, html
 
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
-from crit_app_v2.game_data import JOB_SPECS, ROLE_SPECS, STAT_INPUTS, Role, Stats
+from crit_app_v2.game_data import (
+    JOB_SPECS,
+    MAIN_STAT_SPEC,
+    ROLE_SPECS,
+    STAT_INPUTS,
+    Role,
+    Stats,
+)
 from crit_app_v2.ui.job_stats import job_stats_guidance, stat_input
 
 _STAT_ORDER = (
@@ -32,6 +39,11 @@ def _player_build(player: EncounterPlayer) -> dmc.AccordionItem:
                     "player_id": player.player_id,
                     "stat": stat.value,
                 },
+                main_stat_label=MAIN_STAT_SPEC[
+                    JOB_SPECS[player.job].main_stat
+                ].display_name
+                if stat is Stats.MAIN_STAT
+                else None,
             ),
             span={"base": 12, "sm": 6, "md": 4},
         )

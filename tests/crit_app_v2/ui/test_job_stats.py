@@ -3,9 +3,10 @@
 import dash_mantine_components as dmc
 import pytest
 
-from crit_app_v2.game_data import STAT_INPUTS, Role, Stats
+from crit_app_v2.fflogs_encounters.models import EncounterPlayer
+from crit_app_v2.game_data import STAT_INPUTS, Job, Role, Stats
 from crit_app_v2.ui.job_stats import player_analysis_job_build, stat_input
-from crit_app_v2.ui.party_builds import quick_build_input
+from crit_app_v2.ui.party_builds import _player_build, quick_build_input
 
 
 def test_job_stat_inputs_have_labels_for_every_role():
@@ -30,6 +31,19 @@ def test_role_aware_main_and_speed_stat_labels():
     assert healer_main.label == "Mind"
     assert healer_speed.label == "Spell speed"
     assert melee_main.label == "Strength/Dexterity"
+
+
+@pytest.mark.parametrize(
+    ("job", "expected"), [(Job.NINJA, "Dexterity"), (Job.DRAGOON, "Strength")], ids=["ninja", "dragoon"]
+)
+def test_party_player_main_stat_label_matches_job(job, expected):
+    """Label each player's main stat using the selected encounter job."""
+    player = EncounterPlayer(
+        player_name="Test", player_server="Server", player_id=1, pet_ids=(), job=job, role=Role.MELEE
+    )
+    inputs = [item for item in _player_build(player)._traverse() if isinstance(item, dmc.NumberInput)]
+    main = next(item for item in inputs if item.id["stat"] == Stats.MAIN_STAT.value)
+    assert main.label == expected
 
 
 @pytest.mark.parametrize(

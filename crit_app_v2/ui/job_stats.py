@@ -51,15 +51,16 @@ def stat_input(
     role: Role,
     input_id: str | dict[str, str | int],
     description: str | None = None,
+    main_stat_label: str | None = None,
 ):
     """Create a labeled numeric input using the stat's allowed range.
 
-    The role determines the main- and speed-stat labels; other fields use the
-    stat name. The input renders its own label, description, and validation
-    error.
+    The role determines the main- and speed-stat labels unless the main-stat
+    label is overridden; other fields use the stat name. The input renders its
+    own label, description, and validation error.
     """
     if stat_input.stat_name is Stats.MAIN_STAT:
-        label = ROLE_SPECS[role].main_stat_label
+        label = main_stat_label or ROLE_SPECS[role].main_stat_label
     elif stat_input.stat_name is Stats.SPEED_STAT:
         label = SPEED_STAT_SPEC[ROLE_SPECS[role].speed_stat].display_name
     else:

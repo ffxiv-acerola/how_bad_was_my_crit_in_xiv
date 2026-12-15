@@ -27,8 +27,6 @@ def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected):
         encounter={"draft": "unchanged"},
         fflogs_url="log",
         phase="0",
-        gearset_links=[{"gearset_url": "example"}],
-        loaded_builds={},
         stat_ids=[],
         stats=[],
         status_ids=[],
