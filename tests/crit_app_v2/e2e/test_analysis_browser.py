@@ -346,3 +346,35 @@ def test_party_fetch_disables_editing_and_shows_spinner(browser_server, checked_
     expect(button).to_be_enabled(timeout=10000)
     expect(critical).to_have_value("3,605")
     expect(critical).to_be_enabled()
+
+
+def test_failed_encounter_load_preserves_party_inputs(browser_server, checked_page: Page) -> None:
+    """Keep links and stats after a bad URL, then replace them on a successful load."""
+    page = checked_page
+    page.goto(f"{browser_server}/party_analysis")
+    log_input = page.locator("#party-fflogs-url")
+    log_input.fill(LOG_URL)
+    page.locator("#party-fflogs-url-button").click()
+    cell = page.locator("#party-quick-build-grid .ag-center-cols-container .ag-row").first.locator(
+        '[col-id="gearset_url"]'
+    )
+    cell.click()
+    cell.locator("input").fill(BUILD_URL + "&selectedIndex=0")
+    cell.locator("input").press("Enter")
+    builds = page.locator("#party-job-builds")
+    builds.get_by_role("button", name=re.compile("Browser Tester")).click()
+    critical = builds.get_by_label("Critical hit").first
+    critical.fill("2200")
+    log_input.fill("https://example.com/invalid")
+    page.locator("#party-fflogs-url-button").click()
+    expect(page.locator("#party-fflogs-url-error")).to_be_visible()
+    expect(page.get_by_text("Black Cat (01:40.000)")).to_be_visible()
+    expect(cell).to_have_text(BUILD_URL + "&selectedIndex=0")
+    expect(critical).to_have_value("2,200")
+    page.get_by_role("button", name="Fetch gearsets").click()
+    expect(page.locator("#party-build-warning")).to_contain_text("resubmit the FFLogs URL")
+    expect(critical).to_have_value("2,200")
+    log_input.fill(LOG_URL.replace("fight=7", "fight=8"))
+    page.locator("#party-fflogs-url-button").click()
+    expect(page.locator("#party-quick-build-grid .ag-center-cols-container .ag-row")).to_have_count(6)
+    expect(page.locator("#party-build-readiness")).to_have_text("0 of 6 builds ready")

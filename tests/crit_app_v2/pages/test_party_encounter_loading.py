@@ -43,17 +43,15 @@ def test_unsubmitted_party_encounter_does_not_update():
 
 
 @pytest.mark.parametrize("url", [None, "  "], ids=["missing", "blank"])
-def test_blank_party_url_clears_previous_encounter(url, monkeypatch):
-    """Clear the old roster and ask for a URL when the input is blank."""
+def test_blank_party_url_preserves_previous_encounter(url, monkeypatch):
+    """Ask for a URL without clearing the loaded encounter or entered builds."""
     monkeypatch.setattr(party_analysis, "fetch_encounter", lambda _: pytest.fail("Unexpected fetch"))
     result = party_analysis.load_party_encounter(1, url)
-    assert result[:2] == (None, "Enter an FFLogs report URL.")
-    assert result[3] == ""
-    assert result[7:] == ([], {"display": "none"}, None, None, "", True, "")
+    assert result == (dash.no_update, "Enter an FFLogs report URL.", *(dash.no_update,) * 12)
 
 
-def test_party_fflogs_error_clears_encounter(monkeypatch):
-    """Render normalized FFLogs errors without saving an encounter."""
+def test_party_fflogs_error_preserves_encounter(monkeypatch):
+    """Show FFLogs errors without replacing the previous encounter or builds."""
     error = FFLogsError(FFLogsErrorCategory.REPORT_UNAVAILABLE)
 
     def fail(_url):
@@ -62,8 +60,7 @@ def test_party_fflogs_error_clears_encounter(monkeypatch):
     monkeypatch.setattr(party_analysis, "fetch_encounter", fail)
     monkeypatch.setattr(party_analysis, "save_encounter", lambda _: pytest.fail("Unexpected save"))
     result = party_analysis.load_party_encounter(1, "url")
-    assert result[:2] == (None, fflogs_error_message(error))
-    assert result[7:] == ([], {"display": "none"}, None, None, "", True, "")
+    assert result == (dash.no_update, fflogs_error_message(error), *(dash.no_update,) * 12)
 
 
 def test_party_unsupported_encounter_is_not_saved(monkeypatch, party_encounter):
@@ -72,9 +69,9 @@ def test_party_unsupported_encounter_is_not_saved(monkeypatch, party_encounter):
     monkeypatch.setattr(party_analysis, "is_party_analyzeable", lambda _: False)
     monkeypatch.setattr(party_analysis, "save_encounter", lambda _: pytest.fail("Unexpected save"))
     result = party_analysis.load_party_encounter(1, "url")
-    assert result[0] is None
+    assert result[0] is dash.no_update
     assert result[1]
-    assert result[7:] == ([], {"display": "none"}, None, None, "", True, "")
+    assert result[2:] == (dash.no_update,) * 12
 
 
 def test_party_encounter_loads_and_saves_trusted_roster(monkeypatch, party_encounter):

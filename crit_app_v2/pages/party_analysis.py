@@ -76,30 +76,17 @@ def load_party_encounter(n_clicks: int | None, raw_url: str | None):
     if not n_clicks:
         return (no_update,) * 14
 
-    reset = (
-        no_update,
-        "",
-        [{"value": "0", "label": "Entire Fight"}],
-        "0",
-        {"display": "none"},
-        [],
-        {"display": "none"},
-        None,
-        None,
-        "",
-        True,
-        "",
-    )
+    unchanged = (no_update,) * 12
     if not raw_url or not raw_url.strip():
-        return (None, "Enter an FFLogs report URL.", *reset)
+        return (no_update, "Enter an FFLogs report URL.", *unchanged)
 
     try:
         encounter = fetch_encounter(raw_url)
     except FFLogsError as error:
-        return (None, fflogs_error_message(error), *reset)
+        return (no_update, fflogs_error_message(error), *unchanged)
 
     if not is_party_analyzeable(encounter.encounter_id):
-        return (None, unsupported_encounter_message(encounter), *reset)
+        return (no_update, unsupported_encounter_message(encounter), *unchanged)
 
     save_encounter(encounter)
     return (
