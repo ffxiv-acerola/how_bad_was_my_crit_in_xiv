@@ -35,3 +35,17 @@ def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected):
         statuses=statuses,
     )
     assert result == expected
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected"),
+    [
+        ([], "0 of 0 builds ready"),
+        (["Incomplete", "Ready", "Needs attention"], "1 of 3 builds ready"),
+        (["Ready", "Ready"], "2 of 2 builds ready"),
+    ],
+    ids=["empty", "partial", "complete"],
+)
+def test_party_build_readiness_counts_ready_statuses(statuses, expected):
+    """Count Ready badges without treating other statuses as ready."""
+    assert party_analysis.party_build_readiness(statuses=statuses) == expected

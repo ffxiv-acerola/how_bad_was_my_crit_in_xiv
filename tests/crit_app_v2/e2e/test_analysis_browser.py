@@ -180,6 +180,9 @@ def test_party_quick_build_grid_accepts_links(browser_server, checked_page: Page
     page.locator("#party-fflogs-url").fill(LOG_URL)
     page.locator("#party-fflogs-url-button").click()
     expect(grid).to_be_visible()
+    expect(page.get_by_text("?onlySetIndex=N", exact=True)).to_be_visible()
+    expect(page.get_by_text("&onlySetIndex=N", exact=True)).to_be_visible()
+    expect(page.locator("#party-build-readiness")).to_have_text("0 of 2 builds ready")
     rows = grid.locator(".ag-center-cols-container .ag-row")
     expect(rows).to_have_count(2)
     for row, name, url in zip(
@@ -277,6 +280,7 @@ def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked
     expect(page.locator("#party-job-builds").get_by_role("button", name=re.compile("Second Tester"))).to_contain_text(
         "Incomplete"
     )
+    expect(page.locator("#party-build-readiness")).to_have_text("1 of 2 builds ready")
     page.get_by_role("button", name="Analyze party").click()
     expect(page.locator("#party-analysis-feedback")).to_have_text(
         "Complete all player builds before analyzing the party."
@@ -307,6 +311,7 @@ def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked
     cell.locator("input").press("Enter")
     page.get_by_role("button", name="Fetch gearsets").click()
     expect(builds.get_by_role("button", name=re.compile("Second Tester"))).to_contain_text("Ready")
+    expect(page.locator("#party-build-readiness")).to_have_text("2 of 2 builds ready")
     page.get_by_role("button", name="Analyze party").click()
     expect(page.locator("#party-analysis-feedback")).to_have_text("Party analysis is not available yet.")
 

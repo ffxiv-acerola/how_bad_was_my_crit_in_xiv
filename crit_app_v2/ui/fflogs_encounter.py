@@ -85,55 +85,64 @@ def _player_radio(player: EncounterPlayer, selected_role: Role) -> dmc.Radio:
 
 
 def party_fflogs_encounter_card() -> dmc.Paper:
-    """Create the FFLogs input and quick build grid for party analysis."""
+    """Create the party analysis introduction, encounter form, and build sections."""
     return dmc.Paper(
-        [
-            dcc.Store(id="party-loaded-encounter"),
-            dmc.Stack(
-                [
-                    dmc.Title("Party Analysis", order=1),
-                    dmc.Text(
-                        "Analyze damage variability for the whole party and the "
-                        "likelihood of faster kill times."
-                    ),
-                    dmc.Divider(),
-                    dmc.Title("Enter log to analyze", order=3),
-                    dmc.Grid(
-                        [
-                            dmc.GridCol(
-                                dmc.TextInput(
-                                    id="party-fflogs-url",
-                                    label="Log URL",
-                                    placeholder="https://www.fflogs.com/reports/...",
+        dmc.Stack(
+            [
+                dcc.Store(id="party-loaded-encounter"),
+                dmc.Stack(
+                    [
+                        dmc.Title("Party Analysis", order=1),
+                        dmc.Text(
+                            "Analyze damage variability for the whole party and the "
+                            "likelihood of faster kill times."
+                        ),
+                    ],
+                    gap="xs",
+                ),
+                dmc.Divider(),
+                dmc.Stack(
+                    [
+                        dmc.Title("Encounter", order=3),
+                        dmc.Grid(
+                            [
+                                dmc.GridCol(
+                                    dmc.TextInput(
+                                        id="party-fflogs-url",
+                                        label="Log URL",
+                                        placeholder="https://www.fflogs.com/reports/...",
+                                    ),
+                                    span={"base": 12, "md": 9},
                                 ),
-                                span={"base": 12, "md": 9},
-                            ),
-                            dmc.GridCol(
-                                dmc.Button(
-                                    "Submit",
-                                    id="party-fflogs-url-button",
-                                    fullWidth=True,
+                                dmc.GridCol(
+                                    dmc.Button(
+                                        "Submit",
+                                        id="party-fflogs-url-button",
+                                        fullWidth=True,
+                                    ),
+                                    span={"base": 12, "md": 3},
+                                    style={"display": "flex", "alignItems": "flex-end"},
                                 ),
-                                span={"base": 12, "md": 3},
-                                style={"display": "flex", "alignItems": "flex-end"},
-                            ),
-                        ],
-                        gap="md",
-                    ),
-                    dmc.Title(id="party-encounter-name-time", order=3),
-                    dmc.Select(
-                        id="party-phase-select",
-                        label="Phase",
-                        data=[{"value": "0", "label": "Entire Fight"}],
-                        value="0",
-                        allowDeselect=False,
-                        w={"base": "100%", "md": "50%"},
-                        style=_HIDDEN,
-                    ),
-                    quick_build_input(),
-                ]
-            ),
-        ],
+                            ],
+                            gap="md",
+                        ),
+                        dmc.Title(id="party-encounter-name-time", order=4),
+                        dmc.Select(
+                            id="party-phase-select",
+                            label="Phase",
+                            data=[{"value": "0", "label": "Entire Fight"}],
+                            value="0",
+                            allowDeselect=False,
+                            w={"base": "100%", "md": "50%"},
+                            style=_HIDDEN,
+                        ),
+                    ],
+                    gap="md",
+                ),
+                quick_build_input(),
+            ],
+            gap="xl",
+        ),
         withBorder=True,
         shadow="sm",
         radius="md",

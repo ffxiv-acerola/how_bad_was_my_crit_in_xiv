@@ -126,13 +126,13 @@ def quick_build_columns(*, editable: bool = True) -> list[dict[str, object]]:
             "width": 70,
             "resizable": False,
         },
-        {"headerName": "Player", "field": "player_name", "minWidth": 150, "flex": 1},
+        {"headerName": "Player", "field": "player_name", "minWidth": 120, "flex": 1},
         {
             "headerName": "Gearset link",
             "field": "gearset_url",
             "editable": editable,
             "minWidth": 240,
-            "flex": 3,
+            "flex": 4,
         },
     ]
 
@@ -143,31 +143,57 @@ def quick_build_input() -> dmc.Box:
         dmc.Stack(
             [
                 dcc.Store(id="party-loaded-builds"),
-                dmc.Title("Quick build input", order=3),
-                dmc.Text("Paste a gearset link for each player.", c="dimmed"),
-                dag.AgGrid(
-                    id="party-quick-build-grid",
-                    rowData=[],
-                    columnDefs=quick_build_columns(),
-                    getRowId="params.data.player_id",
-                    defaultColDef={"resizable": True, "sortable": False},
-                    dashGridOptions={
-                        "theme": {"function": "mantineQuartz(themeQuartz, agGrid)"},
-                        "domLayout": "autoHeight",
-                        "singleClickEdit": True,
-                        "stopEditingWhenCellsLoseFocus": True,
-                    },
-                    style={"width": "100%"},
+                dmc.Divider(),
+                dmc.Stack(
+                    [
+                        dmc.Title("Quick build input", order=3),
+                        dmc.Text(
+                            "Paste a link for each player, then fetch gearsets. You can also enter stats manually below.",
+                            c="dimmed",
+                            size="sm",
+                        ),
+                        dmc.Text(
+                            [
+                                "XIVGear links must identify a specific set. Add ",
+                                dmc.Code("?onlySetIndex=N"),
+                                " to the URL, or ",
+                                dmc.Code("&onlySetIndex=N"),
+                                " if it already has a query string.",
+                            ],
+                            c="dimmed",
+                            size="sm",
+                        ),
+                        dag.AgGrid(
+                            id="party-quick-build-grid",
+                            rowData=[],
+                            columnDefs=quick_build_columns(),
+                            getRowId="params.data.player_id",
+                            defaultColDef={"resizable": True, "sortable": False},
+                            dashGridOptions={
+                                "theme": {
+                                    "function": "mantineQuartz(themeQuartz, agGrid)"
+                                },
+                                "domLayout": "autoHeight",
+                                "singleClickEdit": True,
+                                "stopEditingWhenCellsLoseFocus": True,
+                            },
+                            style={"width": "100%"},
+                        ),
+                        dmc.Group(
+                            dmc.Button("Fetch gearsets", id="party-fetch-gearsets")
+                        ),
+                        dmc.Alert(
+                            id="party-build-warning",
+                            title="Some gearsets could not be loaded",
+                            color="yellow",
+                            withCloseButton=True,
+                            hide=True,
+                            style={"whiteSpace": "pre-line"},
+                        ),
+                    ],
+                    gap="md",
                 ),
-                dmc.Group(dmc.Button("Fetch gearsets", id="party-fetch-gearsets")),
-                dmc.Alert(
-                    id="party-build-warning",
-                    title="Some gearsets could not be loaded",
-                    color="yellow",
-                    withCloseButton=True,
-                    hide=True,
-                    style={"whiteSpace": "pre-line"},
-                ),
+                dmc.Divider(),
                 html.Fieldset(
                     id="party-job-builds",
                     children=dmc.Stack(
@@ -191,6 +217,11 @@ def quick_build_input() -> dmc.Box:
                                     dmc.Button(
                                         "Analyze party", id="party-analyze-button"
                                     ),
+                                    dmc.Text(
+                                        id="party-build-readiness",
+                                        c="dimmed",
+                                        size="sm",
+                                    ),
                                     dmc.Text(id="party-analysis-feedback", c="dimmed"),
                                 ],
                                 align="center",
@@ -198,10 +229,15 @@ def quick_build_input() -> dmc.Box:
                         ],
                         gap="md",
                     ),
-                    style={"border": "none", "padding": 0, "margin": 0, "minWidth": 0},
+                    style={
+                        "border": "none",
+                        "padding": 0,
+                        "margin": 0,
+                        "minWidth": 0,
+                    },
                 ),
             ],
-            gap="sm",
+            gap="xl",
         ),
         id="party-quick-build-input",
         style={"display": "none"},

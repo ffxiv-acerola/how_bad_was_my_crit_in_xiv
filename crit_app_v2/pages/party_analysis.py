@@ -211,37 +211,14 @@ def fetch_gearsets(n_clicks, rows, encounter_data, raw_url, stat_ids, previous):
 
 
 @callback(
-    Output("party-analysis-feedback", "children"),
-    Input("party-analyze-button", "n_clicks"),
-    State("party-loaded-encounter", "data"),
-    State("party-fflogs-url", "value"),
-    State("party-phase-select", "value"),
-    State("party-quick-build-grid", "rowData"),
-    State("party-loaded-builds", "data"),
-    State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "id"),
-    State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "value"),
-    State({"type": "party-build-status", "player_id": ALL}, "id"),
-    State({"type": "party-build-status", "player_id": ALL}, "children"),
-    prevent_initial_call=True,
+    Output("party-build-readiness", "children"),
+    Input({"type": "party-build-status", "player_id": ALL}, "children"),
 )
-def analyze_party(
-    n_clicks,
-    encounter,
-    fflogs_url,
-    phase,
-    gearset_links,
-    loaded_builds,
-    stat_ids,
-    stats,
-    status_ids,
-    statuses,
-):
-    """Check build readiness before the future party-analysis workflow."""
-    if not n_clicks:
-        return no_update
-    if not statuses or any(status != "Ready" for status in statuses):
-        return "Complete all player builds before analyzing the party."
-    return "Party analysis is not available yet."
+def party_build_readiness(statuses):
+    """Summarize how many displayed player builds are ready."""
+    statuses = statuses or []
+    ready = sum(status == "Ready" for status in statuses)
+    return f"{ready} of {len(statuses)} builds ready"
 
 
 def _accordion_player_ids(encounter_data, accordion_ids):
@@ -337,3 +314,37 @@ def validate_party_stats(values, ids, encounter_data):
         return errors, status, color
     except (ValidationError, KeyError, TypeError, ValueError, StopIteration):
         return unchanged, no_update, no_update
+
+
+@callback(
+    Output("party-analysis-feedback", "children"),
+    Input("party-analyze-button", "n_clicks"),
+    State("party-loaded-encounter", "data"),
+    State("party-fflogs-url", "value"),
+    State("party-phase-select", "value"),
+    State("party-quick-build-grid", "rowData"),
+    State("party-loaded-builds", "data"),
+    State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "id"),
+    State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "value"),
+    State({"type": "party-build-status", "player_id": ALL}, "id"),
+    State({"type": "party-build-status", "player_id": ALL}, "children"),
+    prevent_initial_call=True,
+)
+def analyze_party(
+    n_clicks,
+    encounter,
+    fflogs_url,
+    phase,
+    gearset_links,
+    loaded_builds,
+    stat_ids,
+    stats,
+    status_ids,
+    statuses,
+):
+    """Check build readiness before the future party-analysis workflow."""
+    if not n_clicks:
+        return no_update
+    if not statuses or any(status != "Ready" for status in statuses):
+        return "Complete all player builds before analyzing the party."
+    return "Party analysis is not available yet."
