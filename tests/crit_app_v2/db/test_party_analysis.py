@@ -31,6 +31,17 @@ def test_prior_party_analysis_is_found_by_player_analysis_ids(app_database) -> N
     assert party_analysis.check_prior_party_analysis_via_player_analyses(other) == (None, 0)
 
 
+def test_prior_party_lookup_requires_exact_membership_for_smaller_parties(app_database) -> None:
+    """Match nullable party slots without reusing a subset or repeated member."""
+    party_analysis.update_party_report_table(_party_row("four", PLAYER_IDS[:4] + [None] * 4, redo=1))
+    party_analysis.update_party_report_table(_party_row("five", PLAYER_IDS[:5] + [None] * 3))
+    assert party_analysis.check_prior_party_analysis_via_player_analyses(PLAYER_IDS[:4][::-1]) == ("four", 1)
+    assert party_analysis.check_prior_party_analysis_via_player_analyses(PLAYER_IDS[:5]) == ("five", 0)
+    assert party_analysis.check_prior_party_analysis_via_player_analyses(PLAYER_IDS[:3]) == (None, 0)
+    assert party_analysis.check_prior_party_analysis_via_player_analyses([PLAYER_IDS[0]] * 4) == (None, 0)
+    assert party_analysis.check_prior_party_analysis_via_player_analyses([]) == (None, 0)
+
+
 def test_unflag_party_report_recompute_clears_only_that_party(app_database, query_database) -> None:
     """Clearing the recompute flag updates ``party_report`` for the given ID only."""
     party_analysis.update_party_report_table(_party_row("party-1", redo=1))

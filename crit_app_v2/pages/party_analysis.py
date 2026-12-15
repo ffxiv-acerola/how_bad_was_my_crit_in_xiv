@@ -1,5 +1,8 @@
 """Party-analysis encounter loading page."""
 
+import logging
+import sqlite3
+
 import dash
 import dash_mantine_components as dmc
 from dash import (
@@ -28,6 +31,12 @@ from crit_app_v2.fflogs_encounters.errors import FFLogsError
 from crit_app_v2.fflogs_encounters.models import Encounter
 from crit_app_v2.game_data import Role, Stats
 from crit_app_v2.game_data.encounters import is_party_analyzeable
+from crit_app_v2.party_analysis.preparation import (
+    PartyPreparationError,
+    PartyPreparationErrorCode,
+    prepare_party_analysis,
+)
+from crit_app_v2.party_analysis.prior_analyses import find_prior_party_analyses
 from crit_app_v2.ui.build_errors import build_error_message
 from crit_app_v2.ui.fflogs_encounter import (
     encounter_title,
@@ -44,6 +53,7 @@ from crit_app_v2.ui.party_builds import (
 )
 
 dash.register_page(__name__, path="/party_analysis", name="Party Analysis")
+logger = logging.getLogger(__name__)
 
 
 def layout() -> dmc.Container:
@@ -325,9 +335,33 @@ def analyze_party(
     status_ids,
     statuses,
 ):
-    """Check build readiness before the future party-analysis workflow."""
+    """Prepare every submitted player and find prior analyses before calculation."""
     if not n_clicks:
         return no_update
     if not statuses or any(status != "Ready" for status in statuses):
         return "Complete all player builds before analyzing the party."
+    try:
+        if not fflogs_url or not isinstance(encounter, dict):
+            raise EncounterPreparationError(unavailable=False)
+        trusted_encounter = prepare_encounter(fflogs_url, encounter)
+    except EncounterPreparationError:
+        return (
+            "Please resubmit the FFLogs URL; the encounter changed or is unavailable."
+        )
+    except sqlite3.Error:
+        logger.exception("Unable to load the party encounter")
+        return "The encounter is unavailable. Please try again later."
+    try:
+        prepared = prepare_party_analysis(trusted_encounter, phase, stat_ids, stats)
+    except PartyPreparationError as error:
+        if error.code is PartyPreparationErrorCode.PAYLOAD:
+            return (
+                "The party builds are unavailable. Reload the encounter and try again."
+            )
+        return "The party encounter or builds are invalid. Review the log and player stats."
+    try:
+        find_prior_party_analyses(prepared)
+    except sqlite3.Error:
+        logger.exception("Unable to look up prior party analyses")
+        return "Previous analyses are unavailable. Please try again later."
     return "Party analysis is not available yet."

@@ -102,7 +102,7 @@ def test_analysis_reuse_stat_changes_and_history(browser_server, checked_page: P
 
     page.locator("#critical-hit-stat-input").fill("3605")
     reverted = _submit_and_wait(page)
-    assert reverted not in (original, changed)
+    assert reverted == original
     assert _submit_and_wait(page) == reverted
     page.get_by_role("link", name="History", exact=True).click()
     expect(page.get_by_role("heading", name="Analysis History")).to_be_visible()

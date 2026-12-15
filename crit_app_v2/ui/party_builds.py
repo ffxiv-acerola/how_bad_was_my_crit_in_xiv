@@ -95,6 +95,7 @@ def party_build_accordion(encounter: Encounter) -> dmc.Stack:
                     [_player_build(player) for player in players_by_role[role]],
                     id={"type": "party-role-accordion", "role": role.value},
                     multiple=True,
+                    keepMountedMode="display-none",
                     value=[],
                 ),
             ],

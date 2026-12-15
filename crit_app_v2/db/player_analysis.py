@@ -204,6 +204,7 @@ def search_prior_player_analyses(
     direct_hit: int,
     weapon_damage: int,
     delay: float,
+    party_bonus: float,
     job_build_provider: str | None = None,
     job_build_url: str | None = None,
     job_build_id: str | None = None,
@@ -227,10 +228,10 @@ def search_prior_player_analyses(
         direct_hit (int): Direct hit stat
         weapon_damage (int): Weapon damage
         delay (float): Weapon delay
-        job_build_provider (str | None): Provider identifier, if supplied.
-        job_build_url (str | None): Original external build URL, if supplied.
-        job_build_id (str | None): Provider build ID, if supplied.
-        job_build_index (int | None): Selected response-relative set index.
+        job_build_provider, job_build_url, job_build_id, job_build_index:
+            Retained for caller compatibility; provenance does not determine
+            whether the calculation is identical.
+        party_bonus (float): Party bonus used in the calculation.
         _connection (sqlite3.Connection | None): Existing transaction, if any.
 
     Returns:
@@ -266,10 +267,7 @@ def search_prior_player_analyses(
         AND direct_hit = ?
         AND weapon_damage = ?
         AND delay = ?
-        AND job_build_provider IS ?
-        AND job_build_url IS ?
-        AND job_build_id IS ?
-        AND job_build_index IS ?
+        AND party_bonus = ?
     ORDER BY analysis_id
     LIMIT 2
     """
@@ -289,10 +287,7 @@ def search_prior_player_analyses(
         direct_hit,
         weapon_damage,
         delay,
-        job_build_provider,
-        job_build_url,
-        job_build_id,
-        job_build_index,
+        party_bonus,
     )
 
     with (
@@ -361,6 +356,7 @@ def save_player_analysis_if_new(
             record.direct_hit,
             record.weapon_damage,
             record.delay,
+            record.party_bonus,
             record.job_build_provider,
             record.job_build_url,
             record.job_build_id,

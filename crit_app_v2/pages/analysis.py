@@ -742,6 +742,7 @@ def analyze_and_register_rotation(
         prepared_analysis.player_input.stats.direct_hit,
         prepared_analysis.player_input.stats.weapon_damage,
         prepared_analysis.player_input.stats.delay,
+        prepared_analysis.player_input.stats.party_bonus,
         *reference_values,
     )
     if prior_analysis_id is not None:

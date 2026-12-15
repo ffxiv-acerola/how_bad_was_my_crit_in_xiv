@@ -41,52 +41,48 @@ def check_prior_party_analysis_via_player_analyses(
     player_analysis_ids: list[str],
 ) -> tuple[str | None, int]:
     """
-    Check if a party analysis entry exists for the given list of player analysis IDs.
+    Find a party with exactly the supplied unique player analysis IDs.
 
-    This function queries the 'party_report' table to determine if all eight columns
-    (analysis_id_1 through analysis_id_8) match the provided list of player analysis IDs.
-    If a matching row is found, it returns a tuple containing:
-      - party_analysis_id (str): The ID of the existing party analysis.
-      - redo_analysis_flag (int): Indicates whether the analysis should be recalculated (1) or not (0).
-    If no match is found, it returns (None, 0).
+    Membership is order-independent and nullable slots allow smaller parties.
 
     Args:
-        player_analysis_ids (list[str]): A list of player analysis IDs.
+        player_analysis_ids (list[str]): Unique player analysis IDs.
 
     Returns:
         tuple[str | None, int]:
             A 2-tuple where the first element is the matching party_analysis_id or None,
             and the second element is the redo_analysis_flag (defaulting to 0 if not found).
     """
+    if not player_analysis_ids or len(set(player_analysis_ids)) != len(
+        player_analysis_ids
+    ):
+        return None, 0
     placeholders = ",".join("?" for _ in player_analysis_ids)
     sql_query = f"""
     SELECT
         party_analysis_id,
-        redo_analysis_flag
+        redo_analysis_flag,
+        analysis_id_1, analysis_id_2, analysis_id_3, analysis_id_4,
+        analysis_id_5, analysis_id_6, analysis_id_7, analysis_id_8
     FROM
         party_report
     WHERE
         analysis_id_1 IN ({placeholders})
-        AND analysis_id_2 IN ({placeholders})
-        AND analysis_id_3 IN ({placeholders})
-        AND analysis_id_4 IN ({placeholders})
-        AND analysis_id_5 IN ({placeholders})
-        AND analysis_id_6 IN ({placeholders})
-        AND analysis_id_7 IN ({placeholders})
-        AND analysis_id_8 IN ({placeholders})
+    ORDER BY party_analysis_id
     """
 
-    params = player_analysis_ids * 8
+    params = player_analysis_ids
 
     with get_connection() as con:
         cur = con.cursor()
         cur.execute(sql_query, params)
-        prior_party_analysis_id = cur.fetchone()
+        candidates = cur.fetchall()
 
-    if prior_party_analysis_id is not None:
-        return prior_party_analysis_id
-    else:
-        return None, 0
+    expected = sorted(player_analysis_ids)
+    for analysis_id, redo, *members in candidates:
+        if sorted(member for member in members if member is not None) == expected:
+            return analysis_id, redo
+    return None, 0
 
 
 def get_party_analysis_encounter_info(

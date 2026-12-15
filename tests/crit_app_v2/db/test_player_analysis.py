@@ -58,6 +58,7 @@ def _search(record: player_analysis.PlayerAnalysisRecord, **overrides):
         direct_hit=record.direct_hit,
         weapon_damage=record.weapon_damage,
         delay=record.delay,
+        party_bonus=record.party_bonus,
         job_build_provider=record.job_build_provider,
         job_build_url=record.job_build_url,
         job_build_id=record.job_build_id,
@@ -120,7 +121,7 @@ def test_update_report_table_maps_typed_record_to_named_columns(app_database, qu
 
 
 def test_concurrent_save_reuses_one_analysis(app_database, query_database, monkeypatch) -> None:
-    """Concurrent saves of the same inputs publish only one complete analysis."""
+    """Concurrent saves with different provider links publish one calculation."""
     first_searched = Event()
     second_searched = Event()
     search = player_analysis.search_prior_player_analyses
@@ -139,7 +140,11 @@ def test_concurrent_save_reuses_one_analysis(app_database, query_database, monke
 
     def save(analysis_id: str) -> str:
         """Save a completed analysis with the given ID."""
-        record = _record(analysis_id=analysis_id)
+        record = _record(
+            analysis_id=analysis_id,
+            job_build_provider="etro.gg" if analysis_id == "first" else "xivgear.app",
+            job_build_url=f"https://example.com/{analysis_id}",
+        )
         creation = player_analysis.PlayerAnalysisCreationRecord(analysis_id=analysis_id, creation_ts=datetime.now())
         return player_analysis.save_player_analysis_if_new(record, creation)
 
@@ -182,8 +187,8 @@ def test_analysis_save_reuses_matches_but_saves_different_stats(app_database, qu
     assert set(query_database("SELECT analysis_id FROM creation_player_analysis")) == {("first",), ("different",)}
 
 
-def test_concurrent_reuse_creates_new_analysis_for_different_reference(app_database):
-    """Keep each saved link when matching stats have different provider references."""
+def test_save_reuses_analysis_for_different_reference(app_database):
+    """Reuse the existing calculation and retain its original provider reference."""
     first = _record(analysis_id="first", job_build_provider="etro.gg", job_build_url="https://etro.gg/gearset/old")
     later = _record(
         analysis_id="later",
@@ -195,7 +200,7 @@ def test_concurrent_reuse_creates_new_analysis_for_different_reference(app_datab
         creation = player_analysis.PlayerAnalysisCreationRecord(
             analysis_id=record.analysis_id, creation_ts=datetime.now()
         )
-        assert player_analysis.save_player_analysis_if_new(record, creation) == record.analysis_id
+        assert player_analysis.save_player_analysis_if_new(record, creation) == "first"
     saved = player_analysis.load_player_analysis_record("first")
     assert saved is not None
     assert (saved.job_build_provider, saved.job_build_url, saved.job_build_index) == (
@@ -219,19 +224,19 @@ def test_concurrent_reuse_keeps_matching_reference(app_database):
 
 
 @pytest.mark.parametrize(
-    ("overrides", "matches"),
+    "overrides",
     [
-        ({}, True),
-        ({"job_build_provider": "etro.gg"}, False),
-        ({"job_build_url": "https://xivgear.app/?page=other"}, False),
-        ({"job_build_id": "different"}, False),
-        ({"job_build_index": 3}, False),
-        ({"job_build_provider": None, "job_build_url": None, "job_build_id": None, "job_build_index": None}, False),
+        {},
+        {"job_build_provider": "etro.gg"},
+        {"job_build_url": "https://xivgear.app/?page=other"},
+        {"job_build_id": "different"},
+        {"job_build_index": 3},
+        {"job_build_provider": None, "job_build_url": None, "job_build_id": None, "job_build_index": None},
     ],
     ids=["same", "provider", "url", "legacy-id", "selected-set", "manual"],
 )
-def test_prior_search_requires_matching_build_reference(app_database, overrides, matches):
-    """Reuse only a record with the same provider reference and selection."""
+def test_prior_search_ignores_build_reference(app_database, overrides):
+    """Reuse matching calculations regardless of build provenance."""
     record = _record(
         job_build_provider="xivgear.app",
         job_build_url="https://xivgear.app/?page=sheet",
@@ -239,7 +244,18 @@ def test_prior_search_requires_matching_build_reference(app_database, overrides,
         job_build_index=2,
     )
     player_analysis.update_report_table(record)
-    assert _search(record, **overrides) == (("analysis-id", False) if matches else (None, False))
+    assert _search(record, **overrides) == ("analysis-id", False)
+
+
+def test_prior_search_and_save_distinguish_party_bonus(app_database):
+    """Different party bonuses produce distinct player calculations."""
+    first = _record(analysis_id="first", party_bonus=1.05)
+    other = _record(analysis_id="other", party_bonus=1.03)
+    player_analysis.update_report_table(first)
+    assert _search(first, party_bonus=1.05) == ("first", False)
+    assert _search(first, party_bonus=1.03) == (None, False)
+    creation = player_analysis.PlayerAnalysisCreationRecord(analysis_id="other", creation_ts=datetime.now())
+    assert player_analysis.save_player_analysis_if_new(other, creation) == "other"
 
 
 def test_analysis_save_requires_matching_creation_id(app_database, query_database) -> None:
