@@ -271,6 +271,11 @@ def _saved_analysis(results_data):
     )
 
 
+def test_blank_page_enables_default_gearset() -> None:
+    """Allow the default gearset to populate a new player analysis."""
+    assert _find_component(layout(), "gearset-apply-default").data is True
+
+
 def test_saved_page_restores_form_and_records_access(monkeypatch, results_data) -> None:
     """Hydrate saved inputs and disable the default gearset on the saved page."""
     saved = _saved_analysis(results_data)

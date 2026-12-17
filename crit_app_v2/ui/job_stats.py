@@ -1,5 +1,9 @@
 """Dash Mantine components for player and party job-stat forms."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 import dash_mantine_components as dmc
 from dash import dcc
 from dash_iconify import DashIconify
@@ -13,6 +17,10 @@ from crit_app_v2.game_data import (
     Stats,
 )
 from crit_app_v2.ui.gearset_manager import gearset_manager
+
+if TYPE_CHECKING:
+    from crit_app_v2.build_providers.models import RoleBuildStatsModel
+    from crit_app_v2.player_analysis.persistence.load import SavedJobBuild
 
 ROLE_OPTIONS = [{"label": role.value, "value": role.value} for role in Role]
 
@@ -84,17 +92,9 @@ def stat_input(
 
 
 def _create_stat_grid(
-    role: Role | str = Role.HEALER,
-    main_stat: int | None = None,
-    determination: int | None = None,
-    speed: int | None = None,
-    critical_hit: int | None = None,
-    direct_hit: int | None = None,
-    weapon_damage: int | None = None,
-    tenacity: int | None = None,
+    selected_role: Role, stats: RoleBuildStatsModel | None
 ) -> dmc.Stack:
     """Create a responsive grid of stat inputs for the selected role."""
-    selected_role = Role(role)
     role_spec = ROLE_SPECS[selected_role]
     stat_input_span = {"base": 12, "sm": 6, "md": 4}
 
@@ -113,7 +113,7 @@ def _create_stat_grid(
                 [
                     dmc.GridCol(
                         stat_input(
-                            value=main_stat,
+                            value=stats.main_stat if stats is not None else None,
                             stat_input=STAT_INPUTS[Stats.MAIN_STAT],
                             role=selected_role,
                             input_id="main-stat-input",
@@ -122,7 +122,7 @@ def _create_stat_grid(
                     ),
                     dmc.GridCol(
                         stat_input(
-                            value=determination,
+                            value=stats.determination if stats is not None else None,
                             stat_input=STAT_INPUTS[Stats.DETERMINATION],
                             role=selected_role,
                             input_id="determination-stat-input",
@@ -131,7 +131,7 @@ def _create_stat_grid(
                     ),
                     dmc.GridCol(
                         stat_input(
-                            value=speed,
+                            value=stats.speed_stat if stats is not None else None,
                             stat_input=STAT_INPUTS[Stats.SPEED_STAT],
                             role=selected_role,
                             input_id="speed-stat-input",
@@ -140,7 +140,7 @@ def _create_stat_grid(
                     ),
                     dmc.GridCol(
                         stat_input(
-                            value=critical_hit,
+                            value=stats.critical_hit if stats is not None else None,
                             stat_input=STAT_INPUTS[Stats.CRITICAL_HIT],
                             role=selected_role,
                             input_id="critical-hit-stat-input",
@@ -149,7 +149,7 @@ def _create_stat_grid(
                     ),
                     dmc.GridCol(
                         stat_input(
-                            value=direct_hit,
+                            value=stats.direct_hit if stats is not None else None,
                             stat_input=STAT_INPUTS[Stats.DIRECT_HIT],
                             role=selected_role,
                             input_id="direct-hit-stat-input",
@@ -158,7 +158,7 @@ def _create_stat_grid(
                     ),
                     dmc.GridCol(
                         stat_input(
-                            value=weapon_damage,
+                            value=stats.weapon_damage if stats is not None else None,
                             stat_input=STAT_INPUTS[Stats.WEAPON_DAMAGE],
                             role=selected_role,
                             input_id="weapon-damage-stat-input",
@@ -167,7 +167,7 @@ def _create_stat_grid(
                     ),
                     dmc.GridCol(
                         stat_input(
-                            value=tenacity,
+                            value=stats.tenacity if stats is not None else None,
                             stat_input=STAT_INPUTS[Stats.TENACITY],
                             role=selected_role,
                             input_id="tenacity-stat-input",
@@ -191,27 +191,14 @@ def _create_stat_grid(
 
 
 def player_analysis_job_build(
-    job_build_url: str | None = None,
-    role: Role = Role.HEALER,
-    main_stat: int | None = None,
-    tenacity: int | None = None,
-    determination: int | None = None,
-    speed_stat: int | None = None,
-    critical_hit: int | None = None,
-    direct_hit: int | None = None,
-    weapon_damage: int | None = None,
-    build_selector_hidden: bool = True,
-    apply_default_gearset: bool = True,
+    saved_build: SavedJobBuild | None = None,
+    *,
     saved_analysis_id: str | None = None,
 ) -> dmc.Paper:
-    """Create the player-analysis job-stats form.
-
-    ``apply_default_gearset`` controls whether the user's default saved gearset
-    fills the form on load; pass ``False`` when the stats come from a saved
-    analysis.
-    """
-    build_selector_style = {"display": "none"} if build_selector_hidden else {}
-    selected_role = Role(role)
+    """Create a blank or saved player job-stats form."""
+    role_build = saved_build.role_build if saved_build is not None else None
+    selected_role = role_build.role if role_build is not None else Role.HEALER
+    stats = role_build.stats if role_build is not None else None
 
     return dmc.Paper(
         [
@@ -233,7 +220,9 @@ def player_analysis_job_build(
                                 dmc.TextInput(
                                     id="gearset-url",
                                     label="Gearset URL",
-                                    value=job_build_url,
+                                    value=saved_build.job_build_url
+                                    if saved_build is not None
+                                    else None,
                                     placeholder="Enter etro.gg / xivgear.app build URL",
                                     error=None,
                                 ),
@@ -256,7 +245,7 @@ def player_analysis_job_build(
                         label="Select build",
                         data=[],
                         placeholder="Choose a gearset from this sheet",
-                        style=build_selector_style,
+                        style={"display": "none"},
                         value=None,
                         allowDeselect=False,
                     ),
@@ -270,17 +259,8 @@ def player_analysis_job_build(
                     ),
                     dcc.Store(id="loaded-job-build"),
                     dcc.Store(id="saved-analysis-id", data=saved_analysis_id),
-                    _create_stat_grid(
-                        selected_role,
-                        main_stat,
-                        determination,
-                        speed_stat,
-                        critical_hit,
-                        direct_hit,
-                        weapon_damage,
-                        tenacity,
-                    ),
-                    gearset_manager(apply_default_gearset),
+                    _create_stat_grid(selected_role, stats),
+                    gearset_manager(apply_default=saved_build is None),
                 ],
                 gap="md",
             )

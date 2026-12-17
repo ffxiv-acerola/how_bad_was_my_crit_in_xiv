@@ -153,9 +153,6 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
                 size="xl",
                 py="xl",
             )
-        job_build = saved.job_build
-        role_build = job_build.role_build
-        stats = role_build.stats
         encounter_selection = saved.encounter_selection
         encounter = encounter_selection.encounter
         player = encounter_selection.player
@@ -169,24 +166,9 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
             dmc.Stack(
                 [
                     player_analysis_job_build(
-                        job_build_url=job_build.job_build_url,
-                        role=role_build.role,
-                        main_stat=stats.main_stat,
-                        tenacity=stats.tenacity,
-                        determination=stats.determination,
-                        speed_stat=stats.speed_stat,
-                        critical_hit=stats.critical_hit,
-                        direct_hit=stats.direct_hit,
-                        weapon_damage=stats.weapon_damage,
-                        apply_default_gearset=False,
-                        saved_analysis_id=analysis_id,
+                        saved.job_build, saved_analysis_id=analysis_id
                     ),
-                    fflogs_encounter_card(
-                        encounter,
-                        role_build.role,
-                        encounter_selection.phase_id,
-                        str(player.player_id),
-                    ),
+                    fflogs_encounter_card(saved.encounter_selection),
                     dmc.Paper(
                         dmc.Stack(
                             [

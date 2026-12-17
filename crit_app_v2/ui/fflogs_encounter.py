@@ -1,6 +1,8 @@
 """Dash Mantine components for FFLogs encounter selection."""
 
-from typing import Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
 
 import dash_mantine_components as dmc
 from dash import dcc
@@ -10,6 +12,9 @@ from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import JOB_SPECS, Role
 from crit_app_v2.game_data.encounters import get_phase_options
 from crit_app_v2.ui.party_builds import quick_build_input
+
+if TYPE_CHECKING:
+    from crit_app_v2.player_analysis.persistence.load import SavedEncounterSelection
 
 _HIDDEN = {"display": "none"}
 _VISIBLE = {"display": "block"}
@@ -189,12 +194,14 @@ def job_selection(
 
 
 def fflogs_encounter_card(
-    encounter: Encounter | None = None,
-    selected_role: Role = Role.HEALER,
-    phase_id: int = 0,
-    selected_player_id: str | None = None,
+    saved_selection: SavedEncounterSelection | None = None,
 ) -> dmc.Paper:
-    """Create the FFLogs card, optionally initialized from a saved encounter."""
+    """Create the FFLogs card, optionally restoring a saved player selection."""
+    encounter = saved_selection.encounter if saved_selection is not None else None
+    phase_id = saved_selection.phase_id if saved_selection is not None else 0
+    player = saved_selection.player if saved_selection is not None else None
+    selected_role = player.role if player is not None else Role.HEALER
+    selected_player_id = str(player.player_id) if player is not None else None
     phase_data, _, phase_style = (
         phase_select_state(encounter)
         if encounter is not None
