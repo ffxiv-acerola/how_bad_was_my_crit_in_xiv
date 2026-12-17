@@ -1,5 +1,7 @@
 """Tests for trusted preparation of all party player inputs."""
 
+from dataclasses import replace
+
 import pytest
 from pydantic import AnyHttpUrl
 
@@ -115,8 +117,21 @@ def test_invalid_party_submission_is_rejected(party_data, case):
         prepare_party_analysis(encounter, "not-a-phase" if case == "bad-phase" else "0", ids, values)
 
 
+def test_party_preparation_uses_party_eligibility(party_data, monkeypatch):
+    """Prepare player builds when the encounter supports party analysis only."""
+    from crit_app_v2.game_data.encounters import ENCOUNTER_SPECS
+
+    encounter, entries = party_data
+    spec = ENCOUNTER_SPECS[encounter.encounter_id]
+    monkeypatch.setitem(ENCOUNTER_SPECS, spec.encounter_id, replace(spec, player_analyzeable=False))
+    prepared = prepare_party_analysis(
+        encounter, 0, [identifier for identifier, _ in entries], [value for _, value in entries]
+    )
+    assert {entry.player.player_id for entry in prepared.players} == {1, 2}
+
+
 @pytest.mark.parametrize("missing", [False, True], ids=["all-players-found", "player-missing"])
-def test_lookup_preserves_prepared_players_and_redo_flags(party_data, monkeypatch, missing):
+def test_lookup_returns_matches_by_player_id(party_data, monkeypatch, missing):
     """Look up each prepared player and search for a party only with all IDs."""
     encounter, entries = party_data
     party = prepare_party_analysis(encounter, "0", [entry[0] for entry in entries], [entry[1] for entry in entries])
@@ -134,9 +149,11 @@ def test_lookup_preserves_prepared_players_and_redo_flags(party_data, monkeypatc
         lambda ids: party_searches.append(ids) or ("party", 1),
     )
     result = prior_analyses.find_prior_party_analyses(party)
-    assert result.party == party
-    assert [item.prepared.player_input.player.player_id for item in result.players] == [2, 1]
-    assert result.players[0].needs_recompute is True
+    assert set(result.players) == {1, 2}
+    assert result.players[2].analysis_id == "analysis-2"
+    assert result.players[2].needs_recompute is True
+    assert result.players[1].analysis_id == (None if missing else "analysis-1")
+    assert result.players[1].needs_recompute is False
     assert all(args[-1] == 1.02 for args in searches)
     assert party_searches == ([] if missing else [["analysis-2", "analysis-1"]])
     assert result.party_analysis_id == (None if missing else "party")
@@ -177,6 +194,25 @@ def test_prior_lookup_reuses_provider_backed_player_results(app_database, party_
         update_report_table(record)
     update_party_report_table(("party", "abcdefghijklmnop", 7, 0, *ids, None, None, None, None, 0))
     result = prior_analyses.find_prior_party_analyses(party)
-    assert [item.analysis_id for item in result.players] == ids
+    assert {player_id: match.analysis_id for player_id, match in result.players.items()} == {
+        player.player_id: f"player-{player.player_id}" for player in encounter.players
+    }
     assert result.party_analysis_id == "party"
     assert result.needs_recompute is False
+
+
+@pytest.mark.parametrize(
+    ("encounter_id", "phase", "expected"),
+    [(93, "0", True), (1079, "0", True), (1079, "2", False)],
+    ids=["whole-fight", "fru-whole-fight", "fru-phase"],
+)
+def test_prepared_party_identifies_kill_time_analysis(party_data, encounter_id, phase, expected):
+    """Determine kill-time eligibility during preparation without rotations."""
+    encounter, entries = party_data
+    encounter = encounter.model_copy(
+        update={"encounter_id": encounter_id, "last_phase_index": 5 if encounter_id == 1079 else 0}
+    )
+    prepared = prepare_party_analysis(
+        encounter, phase, [entry[0] for entry in entries], [entry[1] for entry in entries]
+    )
+    assert prepared.perform_kill_time_analysis is expected

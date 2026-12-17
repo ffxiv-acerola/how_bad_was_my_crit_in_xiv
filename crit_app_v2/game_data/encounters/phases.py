@@ -13,10 +13,14 @@ class EncounterPhases:
         FFLogs encounter ID.
     phase_names
         Phase labels in order; index 0 is phase 1.
+    wipe_end_offset_phase
+        For Party Analysis. Phase whose non-kill ending needs the last-action
+        clipping offset.
     """
 
     encounter_id: int
     phase_names: tuple[str, ...]
+    wipe_end_offset_phase: int | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,7 @@ ENCOUNTER_PHASES: dict[int, EncounterPhases] = {
             "P4: Enter the Dragon",
             "P5: Pandora",
         ),
+        wipe_end_offset_phase=5,
     ),
     98: EncounterPhases(98, ("Phase 1", "Phase 2", "Phase 3")),
     99: EncounterPhases(99, ("Phase 1", "Phase 2", "Phase 3")),

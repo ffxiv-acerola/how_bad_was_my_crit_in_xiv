@@ -22,6 +22,11 @@ class PreparedPartyAnalysis(BaseModel):
     encounter_level: int = Field(gt=0)
     players: tuple[PlayerAnalysisInput, ...]
 
+    @property
+    def perform_kill_time_analysis(self) -> bool:
+        """Allow kill-time analysis only when analyzing the entire fight."""
+        return self.phase_id == 0
+
     def player_analyses(self) -> tuple[PreparedPlayerAnalysis, ...]:
         """Build each player's analysis using this party's encounter context.
 
