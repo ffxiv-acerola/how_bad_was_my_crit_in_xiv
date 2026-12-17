@@ -29,9 +29,10 @@ from crit_app_v2.fflogs_encounters.encounter_preparation import (
 )
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
-from crit_app_v2.fflogs_encounters.limit_break import load_limit_break_hits
+
+# from crit_app_v2.fflogs_encounters.limit_break import load_limit_break_hits
 from crit_app_v2.fflogs_encounters.models import Encounter
-from crit_app_v2.game_data import Role, Stats
+from crit_app_v2.game_data import JOB_SPECS, Role, Stats
 from crit_app_v2.game_data.encounters import is_party_analyzeable
 from crit_app_v2.party_analysis.preparation import (
     PartyPreparationError,
@@ -355,7 +356,57 @@ def validate_party_stats(values, ids, encounter_data):
 
 
 @callback(
+    Output("party-progress", "style"),
+    Output("party-progress-jobs", "children"),
+    Output("party-progress-bar", "value"),
+    Output("party-progress-status", "children"),
+    Output("party-analyze-button", "disabled"),
+    Input("party-preview-jobs", "data"),
+    Input("party-preview-timer", "n_intervals"),
+    Input("party-loaded-encounter", "data"),
+)
+def show_party_progress(preview, ticks, encounter):
+    """Show one active player at a time, including when jobs repeat."""
+    if not preview or preview["encounter"] != encounter:
+        return {"display": "none"}, [], 0, "", False
+
+    jobs = preview["jobs"]
+    completed = min(ticks or 0, len(jobs))
+    active = completed < len(jobs)
+    icons = []
+    for index, (glyph, job, player) in enumerate(jobs):
+        current = active and index == completed
+        icons.append(
+            dmc.Tooltip(
+                dmc.Text(
+                    glyph,
+                    size="xl",
+                    c="teal" if current or index < completed else "dimmed",
+                    bg="teal.9" if current else "transparent",
+                    style={
+                        "fontFamily": "job-icons",
+                        "borderRadius": "var(--mantine-radius-sm)",
+                    },
+                    px="xs",
+                    attributes={"root": {"aria-hidden": "true"}},
+                ),
+                label=f"{job} · {player}",
+            )
+        )
+
+    if active:
+        _, job, player = jobs[completed]
+        status = f"Preview {completed + 1} of {len(jobs)} · {job} · {player}"
+    else:
+        status = "Progress preview complete."
+    return {}, icons, 100 * completed / len(jobs), status, active
+
+
+@callback(
     Output("party-analysis-feedback", "children"),
+    Output("party-preview-jobs", "data"),
+    Output("party-preview-timer", "n_intervals"),
+    Output("party-preview-timer", "max_intervals"),
     Input("party-analyze-button", "n_clicks"),
     State("party-loaded-encounter", "data"),
     State("party-fflogs-url", "value"),
@@ -376,43 +427,62 @@ def analyze_party(
     status_ids,
     statuses,
 ):
-    """Prepare the party, look up saved results, and load needed Limit Break hits."""
+    """Prepare the party and start a timed progress preview."""
+    unchanged = (no_update,) * 3
     if not n_clicks:
-        return no_update
+        return (no_update, *unchanged)
     if not statuses or any(status != "Ready" for status in statuses):
-        return "Complete all player builds before analyzing the party."
+        return ("Complete all player builds before analyzing the party.", *unchanged)
     try:
         if not fflogs_url or not isinstance(encounter, dict):
             raise EncounterPreparationError(unavailable=False)
         trusted_encounter = prepare_encounter(fflogs_url, encounter)
     except EncounterPreparationError:
         return (
-            "Please resubmit the FFLogs URL; the encounter changed or is unavailable."
+            "Please resubmit the FFLogs URL; the encounter changed or is unavailable.",
+            *unchanged,
         )
     except sqlite3.Error:
         logger.exception("Unable to load the party encounter")
-        return "The encounter is unavailable. Please try again later."
+        return ("The encounter is unavailable. Please try again later.", *unchanged)
     try:
         prepared = prepare_party_analysis(trusted_encounter, phase, stat_ids, stats)
     except PartyPreparationError as error:
         if error.code is PartyPreparationErrorCode.PAYLOAD:
             return (
-                "The party builds are unavailable. Reload the encounter and try again."
+                "The party builds are unavailable. Reload the encounter and try again.",
+                *unchanged,
             )
-        return "The party encounter or builds are invalid. Review the log and player stats."
+        return (
+            "The party encounter or builds are invalid. Review the log and player stats.",
+            *unchanged,
+        )
     try:
         prior = find_prior_party_analyses(prepared)
     except sqlite3.Error:
         logger.exception("Unable to look up prior party analyses")
-        return "Previous analyses are unavailable. Please try again later."
+        return (
+            "Previous analyses are unavailable. Please try again later.",
+            *unchanged,
+        )
     if (
         prior.party_analysis_id is None
         or prior.needs_recompute
         or any(player.needs_recompute for player in prior.players.values())
     ):
         try:
-            _ = load_limit_break_hits(prepared.encounter, prepared.phase_id)
+            # Temporarily skip for the inner loop
+            pass
+            # _ = load_limit_break_hits(prepared.encounter, prepared.phase_id)
         except FFLogsError as error:
             logger.exception("Unable to load Limit Break damage for party analysis")
-            return fflogs_error_message(error)
-    return "Party analysis is not available yet."
+            return (fflogs_error_message(error), *unchanged)
+    jobs = [
+        (
+            JOB_SPECS[entry.player.job].icon_glyph,
+            JOB_SPECS[entry.player.job].display_name,
+            entry.player.player_name,
+        )
+        for entry in prepared.players
+    ]
+    return "", {"encounter": encounter, "jobs": jobs}, 0, len(jobs)

@@ -281,6 +281,10 @@ def quick_build_input(
                                 justify="space-between",
                                 align="center",
                             ),
+                            dcc.Store(id="party-preview-jobs"),
+                            dcc.Interval(
+                                id="party-preview-timer", interval=2000, max_intervals=0
+                            ),
                             dmc.Box(
                                 party_build_accordion(encounter, builds)
                                 if encounter
@@ -300,6 +304,29 @@ def quick_build_input(
                                     dmc.Text(id="party-analysis-feedback", c="dimmed"),
                                 ],
                                 align="center",
+                            ),
+                            dmc.Stack(
+                                [
+                                    dmc.Title("Analyzing party members", order=5),
+                                    dmc.Group(id="party-progress-jobs", gap="xs"),
+                                    dmc.Progress(
+                                        id="party-progress-bar",
+                                        value=0,
+                                        size="lg",
+                                        attributes={
+                                            "root": {
+                                                "aria-label": "Party analysis preview progress"
+                                            }
+                                        },
+                                    ),
+                                    html.Div(
+                                        dmc.Text(id="party-progress-status", size="sm"),
+                                        role="status",
+                                    ),
+                                ],
+                                id="party-progress",
+                                gap="xs",
+                                style={"display": "none"},
                             ),
                         ],
                         gap="md",

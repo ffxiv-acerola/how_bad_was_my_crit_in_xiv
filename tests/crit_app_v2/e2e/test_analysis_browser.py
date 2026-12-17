@@ -200,7 +200,7 @@ def test_party_quick_build_grid_accepts_links(browser_server, checked_page: Page
 
 
 def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(browser_server, checked_page: Page) -> None:
-    """Paste eight links, fetch every build, and submit prepared party inputs."""
+    """Paste eight links and run party progress through completion."""
     page = checked_page
     page.goto(f"{browser_server}/party_analysis")
     page.locator("#party-fflogs-url").fill(LOG_URL.replace("fight=7", "fight=9"))
@@ -216,8 +216,15 @@ def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(browser_s
         expect(rows.nth(index).locator('[data-dash-column="gearset_url"]')).to_have_text(link)
     page.get_by_role("button", name="Fetch gearsets").click()
     expect(page.locator("#party-build-readiness")).to_have_text("8 of 8 builds ready")
-    page.get_by_role("button", name="Analyze party").click()
-    expect(page.locator("#party-analysis-feedback")).to_have_text("Party analysis is not available yet.")
+    analyze = page.get_by_role("button", name="Analyze party")
+    analyze.click()
+    expect(analyze).to_be_disabled()
+    status = page.locator("#party-progress-status")
+    expect(status).to_contain_text("Preview 1 of 8")
+    expect(status).to_contain_text("Preview 2 of 8")
+    expect(status).to_have_text("Progress preview complete.", timeout=20_000)
+    expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "100")
+    expect(analyze).to_be_enabled()
 
 
 def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server, checked_page: Page) -> None:
@@ -336,7 +343,7 @@ def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked
     expect(builds.get_by_role("button", name=re.compile("Second Tester"))).to_contain_text("Ready")
     expect(page.locator("#party-build-readiness")).to_have_text("2 of 2 builds ready")
     page.get_by_role("button", name="Analyze party").click()
-    expect(page.locator("#party-analysis-feedback")).to_have_text("Party analysis is not available yet.")
+    expect(page.locator("#party-progress-status")).to_contain_text("Preview 1 of 2")
 
 
 def test_party_fetch_disables_editing_and_shows_spinner(browser_server, checked_page: Page) -> None:
