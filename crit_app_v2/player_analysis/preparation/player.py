@@ -5,12 +5,12 @@ from typing import Mapping
 
 from pydantic import ValidationError
 
-from crit_app_v2.fflogs_encounters.models import Encounter
+from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import ROLE_SPECS, Role, Stats
 from crit_app_v2.game_data.encounters import get_encounter_spec
 from crit_app_v2.player_analysis.preparation.helpers import (
     compute_party_bonus,
-    correct_final_phase,
+    normalize_phase,
 )
 from crit_app_v2.player_analysis.preparation.models import (
     PlayerAnalysisInput,
@@ -36,6 +36,31 @@ class PreparationError(ValueError):
         """Store the category for the caller to render."""
         super().__init__(code.value)
         self.code = code
+
+
+def prepare_player_input(
+    player: EncounterPlayer, values: Mapping[Stats, object], party_bonus: float
+) -> PlayerAnalysisInput:
+    """Validate submitted build stats for a trusted roster player."""
+    stats = PlayerAnalysisStats.model_validate(
+        {
+            "job": player.job,
+            "build": {
+                "role": player.role,
+                "stats": {
+                    stat.value: (
+                        values.get(stat)
+                        if stat is not Stats.TENACITY
+                        or ROLE_SPECS[player.role].requires_tenacity
+                        else None
+                    )
+                    for stat in Stats
+                },
+            },
+            "party_bonus": party_bonus,
+        }
+    )
+    return PlayerAnalysisInput(player=player, stats=stats)
 
 
 def prepare_player_analysis(
@@ -72,28 +97,12 @@ def prepare_player_analysis(
         raise PreparationError(PreparationErrorCode.PLAYER)
     player = matches[0]
     try:
-        parsed_phase = int(phase_id) if phase_id is not None else 0
+        parsed_phase = normalize_phase(encounter, phase_id)
     except (TypeError, ValueError) as error:
         raise PreparationError(PreparationErrorCode.PHASE) from error
-    parsed_phase = correct_final_phase(parsed_phase, encounter.last_phase_index)
     try:
-        stats = PlayerAnalysisStats.model_validate(
-            {
-                "job": player.job,
-                "build": {
-                    "role": role,
-                    "stats": {
-                        stat.value: (
-                            values.get(stat)
-                            if stat is not Stats.TENACITY
-                            or ROLE_SPECS[role].requires_tenacity
-                            else None
-                        )
-                        for stat in Stats
-                    },
-                },
-                "party_bonus": compute_party_bonus(encounter),
-            }
+        player_input = prepare_player_input(
+            player, values, compute_party_bonus(encounter)
         )
     except ValidationError as error:
         raise PreparationError(PreparationErrorCode.BUILD) from error
@@ -103,7 +112,7 @@ def prepare_player_analysis(
     try:
         return PreparedPlayerAnalysis(
             encounter=encounter,
-            player_input=PlayerAnalysisInput(player=player, stats=stats),
+            player_input=player_input,
             phase_id=parsed_phase,
             encounter_level=spec.level,
         )

@@ -6,24 +6,21 @@ from crit_app_v2.db.party_analysis import check_prior_party_analysis_via_player_
 from crit_app_v2.db.player_analysis import search_prior_player_analyses
 from crit_app_v2.game_data import JOB_SPECS
 from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
-from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 
 
 @dataclass(frozen=True)
 class PriorPlayerAnalysis:
-    """One prepared player and any matching saved analysis."""
+    """Saved match and redo status for one player."""
 
-    prepared: PreparedPlayerAnalysis
     analysis_id: str | None
     needs_recompute: bool
 
 
 @dataclass(frozen=True)
 class PriorPartyAnalyses:
-    """Prepared inputs with matching player and party analysis identifiers."""
+    """Saved player matches keyed by roster ID and an optional party match."""
 
-    party: PreparedPartyAnalysis
-    players: tuple[PriorPlayerAnalysis, ...]
+    players: dict[int, PriorPlayerAnalysis]
     party_analysis_id: str | None
     needs_recompute: bool
 
@@ -34,14 +31,14 @@ def find_prior_party_analyses(party: PreparedPartyAnalysis) -> PriorPartyAnalyse
     Provider links do not affect calculation identity. Recompute flags are
     reported to the caller without loading or recalculating any results.
     """
-    players = []
-    for prepared in party.player_analyses():
-        player = prepared.player_input.player
-        stats = prepared.player_input.stats
+    players: dict[int, PriorPlayerAnalysis] = {}
+    for entry in party.players:
+        player = entry.player
+        stats = entry.stats
         analysis_id, needs_recompute = search_prior_player_analyses(
-            prepared.encounter.encounter_url.report_id,
-            prepared.encounter.fight_id_resolved,
-            prepared.phase_id,
+            party.encounter.encounter_url.report_id,
+            party.encounter.fight_id_resolved,
+            party.phase_id,
             JOB_SPECS[player.job].fflogs_name,
             player.player_id,
             stats.main_stat_pre_bonus,
@@ -54,11 +51,13 @@ def find_prior_party_analyses(party: PreparedPartyAnalysis) -> PriorPartyAnalyse
             stats.delay,
             stats.party_bonus,
         )
-        players.append(PriorPlayerAnalysis(prepared, analysis_id, needs_recompute))
-    ids = [item.analysis_id for item in players if item.analysis_id is not None]
+        players[player.player_id] = PriorPlayerAnalysis(analysis_id, needs_recompute)
+    ids = [
+        item.analysis_id for item in players.values() if item.analysis_id is not None
+    ]
     party_id, redo = (
         check_prior_party_analysis_via_player_analyses(ids)
         if len(ids) == len(players)
         else (None, 0)
     )
-    return PriorPartyAnalyses(party, tuple(players), party_id, bool(redo))
+    return PriorPartyAnalyses(players, party_id, bool(redo))

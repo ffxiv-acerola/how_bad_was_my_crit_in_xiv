@@ -9,10 +9,11 @@ from crit_app_v2.fflogs_encounters.models import Encounter
 from crit_app_v2.game_data import Stats, required_stats
 from crit_app_v2.game_data.encounters import get_encounter_spec
 from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
-from crit_app_v2.player_analysis.preparation.player import (
-    PreparationError,
-    prepare_player_analysis,
+from crit_app_v2.player_analysis.preparation.helpers import (
+    compute_party_bonus,
+    normalize_phase,
 )
+from crit_app_v2.player_analysis.preparation.player import prepare_player_input
 
 
 class PartyPreparationErrorCode(StrEnum):
@@ -95,7 +96,15 @@ def prepare_party_analysis(
         player_values[stat] = value
     if set(submitted) != set(players):
         raise PartyPreparationError(PartyPreparationErrorCode.ROSTER)
-    prepared_players = []
+    spec = get_encounter_spec(encounter.encounter_id)
+    if spec is None:
+        raise PartyPreparationError(PartyPreparationErrorCode.ENCOUNTER)
+    try:
+        parsed_phase = normalize_phase(encounter, phase_id)
+    except (TypeError, ValueError) as error:
+        raise PartyPreparationError(PartyPreparationErrorCode.ENCOUNTER) from error
+    party_bonus = compute_party_bonus(encounter)
+    player_inputs = []
     for player in encounter.players:
         player_values = submitted[player.player_id]
         if set(player_values) != required_stats(player.role):
@@ -103,24 +112,19 @@ def prepare_party_analysis(
                 PartyPreparationErrorCode.STATS, player.player_id
             )
         try:
-            prepared_players.append(
-                prepare_player_analysis(
-                    encounter, player.player_id, player.role, phase_id, player_values
-                )
+            player_inputs.append(
+                prepare_player_input(player, player_values, party_bonus)
             )
-        except PreparationError as error:
+        except ValidationError as error:
             raise PartyPreparationError(
                 PartyPreparationErrorCode.PLAYER, player.player_id
             ) from error
-    spec = get_encounter_spec(encounter.encounter_id)
-    if spec is None:
-        raise PartyPreparationError(PartyPreparationErrorCode.ENCOUNTER)
     try:
         return PreparedPartyAnalysis(
             encounter=encounter,
-            phase_id=prepared_players[0].phase_id,
+            phase_id=parsed_phase,
             encounter_level=spec.level,
-            players=tuple(item.player_input for item in prepared_players),
+            players=tuple(player_inputs),
         )
     except ValidationError as error:
         raise PartyPreparationError(PartyPreparationErrorCode.ENCOUNTER) from error

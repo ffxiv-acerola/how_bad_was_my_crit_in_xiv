@@ -40,3 +40,10 @@ def correct_final_phase(fight_phase: int, last_phase_index: int | None) -> int:
     if last_phase_index is not None and fight_phase > last_phase_index:
         return last_phase_index
     return fight_phase
+
+
+def normalize_phase(encounter: Encounter, phase_id: str | int | None) -> int:
+    """Parse the submitted phase and clamp it to the furthest phase reached."""
+    return correct_final_phase(
+        int(phase_id) if phase_id is not None else 0, encounter.last_phase_index
+    )
