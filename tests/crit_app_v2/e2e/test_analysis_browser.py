@@ -162,7 +162,7 @@ def test_party_encounter_displays_grid_without_player_selection(browser_server, 
     grid = page.locator("#party-quick-build-grid")
     expect(grid.get_by_text("Browser Tester")).to_be_visible()
     expect(grid.get_by_text("Second Tester")).to_be_visible()
-    icons = grid.locator('.ag-center-cols-container [col-id="job"]')
+    icons = grid.locator('td[data-dash-column="job"]')
     expect(icons).to_have_count(2)
     expect(icons.first).to_have_text("nin")
     expect(icons.first).to_have_css("font-family", "job-icons")
@@ -183,7 +183,7 @@ def test_party_quick_build_grid_accepts_links(browser_server, checked_page: Page
     expect(page.get_by_text("?onlySetIndex=N", exact=True)).to_be_visible()
     expect(page.get_by_text("&onlySetIndex=N", exact=True)).to_be_visible()
     expect(page.locator("#party-build-readiness")).to_have_text("0 of 2 builds ready")
-    rows = grid.locator(".ag-center-cols-container .ag-row")
+    rows = grid.locator("tbody tr:has(td[data-dash-row])")
     expect(rows).to_have_count(2)
     for row, name, url in zip(
         [rows.nth(0), rows.nth(1)],
@@ -191,12 +191,33 @@ def test_party_quick_build_grid_accepts_links(browser_server, checked_page: Page
         ["https://etro.gg/gearset/first", "https://xivgear.app/?page=second"],
         strict=True,
     ):
-        expect(row.locator('[col-id="player_name"]')).to_have_text(name)
-        cell = row.locator('[col-id="gearset_url"]')
+        expect(row.locator('[data-dash-column="player_name"]')).to_have_text(name)
+        cell = row.locator('[data-dash-column="gearset_url"]')
         cell.click()
-        cell.locator("input").fill(url)
-        cell.locator("input").press("Enter")
+        cell.locator("input, textarea").fill(url)
+        cell.locator("input, textarea").press("Enter")
         expect(cell).to_have_text(url)
+
+
+def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(browser_server, checked_page: Page) -> None:
+    """Paste eight links, fetch every build, and submit prepared party inputs."""
+    page = checked_page
+    page.goto(f"{browser_server}/party_analysis")
+    page.locator("#party-fflogs-url").fill(LOG_URL.replace("fight=7", "fight=9"))
+    page.locator("#party-fflogs-url-button").click()
+    rows = page.locator("#party-quick-build-grid tbody tr:has(td[data-dash-row])")
+    expect(rows).to_have_count(8)
+    links = [BUILD_URL + f"&selectedIndex={index % 2}" for index in range(8)]
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_server)
+    page.evaluate("text => navigator.clipboard.writeText(text)", "\n".join(links))
+    rows.nth(0).locator('[data-dash-column="gearset_url"]').click()
+    page.keyboard.press("Control+V")
+    for index, link in enumerate(links):
+        expect(rows.nth(index).locator('[data-dash-column="gearset_url"]')).to_have_text(link)
+    page.get_by_role("button", name="Fetch gearsets").click()
+    expect(page.locator("#party-build-readiness")).to_have_text("8 of 8 builds ready")
+    page.get_by_role("button", name="Analyze party").click()
+    expect(page.locator("#party-analysis-feedback")).to_have_text("Party analysis is not available yet.")
 
 
 def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server, checked_page: Page) -> None:
@@ -265,13 +286,13 @@ def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked
     page.locator("#party-fflogs-url").fill(LOG_URL)
     page.locator("#party-fflogs-url-button").click()
     grid = page.locator("#party-quick-build-grid")
-    rows = grid.locator(".ag-center-cols-container .ag-row")
+    rows = grid.locator("tbody tr:has(td[data-dash-row])")
     expect(rows).to_have_count(2)
     for row, url in zip([rows.nth(0), rows.nth(1)], [BUILD_URL + "&selectedIndex=0", BUILD_URL], strict=True):
-        cell = row.locator('[col-id="gearset_url"]')
+        cell = row.locator('[data-dash-column="gearset_url"]')
         cell.click()
-        cell.locator("input").fill(url)
-        cell.locator("input").press("Enter")
+        cell.locator("input, textarea").fill(url)
+        cell.locator("input, textarea").press("Enter")
     page.get_by_role("button", name="Fetch gearsets").click()
     warning = page.locator("#party-build-warning")
     expect(warning).to_contain_text("Second Tester")
@@ -295,22 +316,22 @@ def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked
     critical = builds.get_by_label("Critical hit")
     expect(critical.nth(0)).to_have_value("3,605")
     critical.nth(1).fill("2222")
-    cell = rows.nth(0).locator('[col-id="gearset_url"]')
+    cell = rows.nth(0).locator('[data-dash-column="gearset_url"]')
     cell.click()
-    cell.locator("input").fill(BUILD_URL + "&selectedIndex=1")
-    cell.locator("input").press("Enter")
-    cell = rows.nth(1).locator('[col-id="gearset_url"]')
+    cell.locator("input, textarea").fill(BUILD_URL + "&selectedIndex=1")
+    cell.locator("input, textarea").press("Enter")
+    cell = rows.nth(1).locator('[data-dash-column="gearset_url"]')
     cell.click()
-    cell.locator("input").fill("")
-    cell.locator("input").press("Enter")
+    cell.locator("input, textarea").fill("")
+    cell.locator("input, textarea").press("Enter")
     page.get_by_role("button", name="Fetch gearsets").click()
     expect(critical.nth(0)).to_have_value("3,606")
     expect(critical.nth(1)).to_have_value("2,222")
     expect(warning).not_to_be_visible()
-    cell = rows.nth(1).locator('[col-id="gearset_url"]')
+    cell = rows.nth(1).locator('[data-dash-column="gearset_url"]')
     cell.click()
-    cell.locator("input").fill(BUILD_URL + "&selectedIndex=0")
-    cell.locator("input").press("Enter")
+    cell.locator("input, textarea").fill(BUILD_URL + "&selectedIndex=0")
+    cell.locator("input, textarea").press("Enter")
     page.get_by_role("button", name="Fetch gearsets").click()
     expect(builds.get_by_role("button", name=re.compile("Second Tester"))).to_contain_text("Ready")
     expect(page.locator("#party-build-readiness")).to_have_text("2 of 2 builds ready")
@@ -324,12 +345,12 @@ def test_party_fetch_disables_editing_and_shows_spinner(browser_server, checked_
     page.goto(f"{browser_server}/party_analysis")
     page.locator("#party-fflogs-url").fill(LOG_URL)
     page.locator("#party-fflogs-url-button").click()
-    cell = page.locator("#party-quick-build-grid .ag-center-cols-container .ag-row").first.locator(
-        '[col-id="gearset_url"]'
+    cell = page.locator("#party-quick-build-grid tbody tr:has(td[data-dash-row])").first.locator(
+        '[data-dash-column="gearset_url"]'
     )
     cell.click()
-    cell.locator("input").fill(BUILD_URL + "&selectedIndex=0&slow=1")
-    cell.locator("input").press("Enter")
+    cell.locator("input, textarea").fill(BUILD_URL + "&selectedIndex=0&slow=1")
+    cell.locator("input, textarea").press("Enter")
     builds = page.locator("#party-job-builds")
     builds.get_by_role("button", name=re.compile("Browser Tester")).click()
     critical = builds.get_by_label("Critical hit").first
@@ -342,7 +363,7 @@ def test_party_fetch_disables_editing_and_shows_spinner(browser_server, checked_
     expect(page.locator("#party-fflogs-url-button")).to_be_disabled()
     expect(critical).to_be_disabled()
     cell.click()
-    expect(cell.locator("input")).to_have_count(0)
+    expect(cell.locator("input, textarea")).to_have_count(0)
     expect(button).to_be_enabled(timeout=10000)
     expect(critical).to_have_value("3,605")
     expect(critical).to_be_enabled()
@@ -355,12 +376,12 @@ def test_failed_encounter_load_preserves_party_inputs(browser_server, checked_pa
     log_input = page.locator("#party-fflogs-url")
     log_input.fill(LOG_URL)
     page.locator("#party-fflogs-url-button").click()
-    cell = page.locator("#party-quick-build-grid .ag-center-cols-container .ag-row").first.locator(
-        '[col-id="gearset_url"]'
+    cell = page.locator("#party-quick-build-grid tbody tr:has(td[data-dash-row])").first.locator(
+        '[data-dash-column="gearset_url"]'
     )
     cell.click()
-    cell.locator("input").fill(BUILD_URL + "&selectedIndex=0")
-    cell.locator("input").press("Enter")
+    cell.locator("input, textarea").fill(BUILD_URL + "&selectedIndex=0")
+    cell.locator("input, textarea").press("Enter")
     builds = page.locator("#party-job-builds")
     builds.get_by_role("button", name=re.compile("Browser Tester")).click()
     critical = builds.get_by_label("Critical hit").first
@@ -376,5 +397,5 @@ def test_failed_encounter_load_preserves_party_inputs(browser_server, checked_pa
     expect(critical).to_have_value("2,200")
     log_input.fill(LOG_URL.replace("fight=7", "fight=8"))
     page.locator("#party-fflogs-url-button").click()
-    expect(page.locator("#party-quick-build-grid .ag-center-cols-container .ag-row")).to_have_count(6)
+    expect(page.locator("#party-quick-build-grid tbody tr:has(td[data-dash-row])")).to_have_count(6)
     expect(page.locator("#party-build-readiness")).to_have_text("0 of 6 builds ready")

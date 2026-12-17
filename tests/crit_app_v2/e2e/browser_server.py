@@ -53,7 +53,7 @@ def _xivgear_response(raw_url):
 
 def _fflogs_report(_query, variables, operation_name):
     """Return a synthetic FFLogs encounter in the API's report shape."""
-    if operation_name != "EncounterInfo" or variables.get("code") != REPORT_ID or variables.get("id") not in (7, 8):
+    if operation_name != "EncounterInfo" or variables.get("code") != REPORT_ID or variables.get("id") not in (7, 8, 9):
         raise ValueError(f"Unexpected FFLogs request: {operation_name} {variables}")
     return {
         "fights": [
@@ -93,6 +93,14 @@ def _fflogs_report(_query, variables, operation_name):
                                 {"name": "Caster Tester", "id": 23, "server": "Test Server", "type": "BlackMage"},
                             ]
                             if variables["id"] == 8
+                            else []
+                        ),
+                        *(
+                            [
+                                {"name": f"Player {index}", "id": index, "server": "Test Server", "type": "Ninja"}
+                                for index in range(30, 36)
+                            ]
+                            if variables["id"] == 9
                             else []
                         ),
                     ]

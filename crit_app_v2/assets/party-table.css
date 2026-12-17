@@ -1,0 +1,7 @@
+#party-quick-build-grid .dash-spreadsheet-inner input,
+#party-quick-build-grid .dash-spreadsheet-inner textarea {
+    background-color: var(--mantine-color-body);
+    color: var(--mantine-color-text);
+    font-family: var(--mantine-font-family);
+    text-align: left;
+}

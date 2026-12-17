@@ -666,7 +666,7 @@ local = [
 [package.metadata]
 requires-dist = [
     { name = "coreapi", marker = "extra == 'legacy'", specifier = ">=2.3.3,<3.0.0" },
-    { name = "dash", specifier = ">=4.5" },
+    { name = "dash", specifier = ">=4.5,<5.0" },
     { name = "dash", extras = ["diskcache"], marker = "extra == 'legacy'", specifier = ">=2.18" },
     { name = "dash-ag-grid", specifier = ">=35.3.0" },
     { name = "dash-auth", specifier = ">=2.3.0,<3.0.0" },

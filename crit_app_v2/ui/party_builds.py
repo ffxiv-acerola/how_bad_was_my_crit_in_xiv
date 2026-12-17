@@ -1,8 +1,7 @@
 """Quick gearset-link input for an encounter's party."""
 
-import dash_ag_grid as dag
 import dash_mantine_components as dmc
-from dash import dcc, html
+from dash import dash_table, dcc, html
 
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import (
@@ -128,25 +127,12 @@ def quick_build_rows(encounter: Encounter) -> list[dict[str, str | int]]:
     ]
 
 
-def quick_build_columns(*, editable: bool = True) -> list[dict[str, object]]:
-    """Return grid columns with gearset editing enabled or suspended."""
+def quick_build_columns(*, editable: bool = True) -> list[dash_table.DataTable.Columns]:
+    """Return table columns with gearset editing enabled or suspended."""
     return [
-        {
-            "headerName": "Job",
-            "field": "job",
-            "tooltipField": "job_name",
-            "cellStyle": {"fontFamily": "job-icons", "fontSize": "1.4em"},
-            "width": 70,
-            "resizable": False,
-        },
-        {"headerName": "Player", "field": "player_name", "minWidth": 120, "flex": 1},
-        {
-            "headerName": "Gearset link",
-            "field": "gearset_url",
-            "editable": editable,
-            "minWidth": 240,
-            "flex": 4,
-        },
+        {"name": "Job", "id": "job", "editable": False},
+        {"name": "Player", "id": "player_name", "editable": False},
+        {"name": "Gearset link", "id": "gearset_url", "editable": editable},
     ]
 
 
@@ -176,21 +162,68 @@ def quick_build_input() -> dmc.Box:
                             c="dimmed",
                             size="sm",
                         ),
-                        dag.AgGrid(
+                        dash_table.DataTable(
                             id="party-quick-build-grid",
-                            rowData=[],
-                            columnDefs=quick_build_columns(),
-                            getRowId="params.data.player_id",
-                            defaultColDef={"resizable": True, "sortable": False},
-                            dashGridOptions={
-                                "theme": {
-                                    "function": "mantineQuartz(themeQuartz, agGrid)"
-                                },
-                                "domLayout": "autoHeight",
-                                "singleClickEdit": True,
-                                "stopEditingWhenCellsLoseFocus": True,
+                            data=[],
+                            columns=quick_build_columns(),
+                            editable=True,
+                            sort_action="none",
+                            style_table={"width": "100%", "overflowX": "auto"},
+                            style_cell={
+                                "backgroundColor": "var(--mantine-color-body)",
+                                "color": "var(--mantine-color-text)",
+                                "border": "1px solid var(--mantine-color-default-border)",
+                                "fontFamily": "var(--mantine-font-family)",
+                                "fontSize": "var(--mantine-font-size-sm)",
+                                "padding": "10px 12px",
+                                "textAlign": "left",
+                                "height": "46px",
+                                "overflow": "hidden",
+                                "textOverflow": "ellipsis",
                             },
-                            style={"width": "100%"},
+                            style_header={
+                                "backgroundColor": "var(--mantine-color-default)",
+                                "color": "var(--mantine-color-text)",
+                                "fontWeight": 600,
+                            },
+                            style_cell_conditional=[
+                                {
+                                    "if": {"column_id": "job"},
+                                    "width": "64px",
+                                    "minWidth": "64px",
+                                    "maxWidth": "64px",
+                                    "textAlign": "center",
+                                },
+                                {
+                                    "if": {"column_id": "player_name"},
+                                    "width": "180px",
+                                    "minWidth": "180px",
+                                    "maxWidth": "180px",
+                                },
+                            ],
+                            style_data_conditional=[
+                                {
+                                    "if": {"column_id": "job"},
+                                    "fontFamily": "job-icons",
+                                    "fontSize": "1.4em",
+                                },
+                                {
+                                    "if": {"state": "active"},
+                                    "backgroundColor": "var(--mantine-color-blue-light)",
+                                    "border": "1px solid var(--mantine-primary-color-filled)",
+                                },
+                                {
+                                    "if": {"state": "selected"},
+                                    "backgroundColor": "var(--mantine-color-blue-light)",
+                                    "border": "1px solid var(--mantine-primary-color-filled)",
+                                },
+                            ],
+                            css=[
+                                {
+                                    "selector": "table",
+                                    "rule": "table-layout: fixed; width: 100%; min-width: 520px;",
+                                },
+                            ],
                         ),
                         dmc.Group(
                             dmc.Button("Fetch gearsets", id="party-fetch-gearsets")

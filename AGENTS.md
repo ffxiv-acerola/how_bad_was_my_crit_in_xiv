@@ -41,26 +41,37 @@ crit_app_v2/
     game_data/
         jobs.py           # Job enum and job reference metadata
         roles.py          # Role enum and role metadata
-        stats.py          # Stat enums, metadata, and canonical ranges
+        stats.py          # Stat enums, metadata, ranges, and required stats
+        patches.py        # Patch metadata
         encounters/       # Encounter metadata, phases, and exclusions
+        region/           # Region metadata
     build_providers/
         models/
             models.py         # Shared provider, URL, stats, and internal-build models
             etro_models.py    # Etro response and loaded-build models
             xivgear_models.py # Loaded XIVGear sheet and set models
-        build_dispatch.py # Provider URL validation and build loading
+        build_dispatch.py    # Provider URL validation and build loading
+        build_reference.py   # Player build provenance
+        party_builds.py      # Independent batch loading for party players
         etro.py              # Etro API access and response transformation
         xivgear.py           # XIVGear API access and response transformation
         errors.py            # Typed provider errors
         form_validation.py   # Incomplete job-stat form validation
     fflogs_encounters/
-        models.py         # Validated FFLogs URLs and normalized encounters
-        client.py         # FFLogs GraphQL client
-        encounters.py     # Fetching and normalizing reports and fights
-        errors.py         # Typed FFLogs errors
-    analysis/
-        models.py         # Validated player-analysis inputs and context
-        player_analysis.py # Player-analysis calculations and utilities
+        models.py               # Validated URLs and normalized encounters
+        client.py               # FFLogs GraphQL client
+        encounters.py           # Fetching and normalizing reports and fights
+        encounter_preparation.py # Verify browser references and load trusted data
+        errors.py               # Typed FFLogs errors
+        queries/                # GraphQL queries
+    player_analysis/
+        preparation/      # Player inputs, validated context, and pre-flight
+        calculation/      # Rotation tables, calculations, and distributions
+        persistence/      # Player result loading, compaction, and saving
+    party_analysis/
+        models.py         # Prepared party and roster invariants
+        preparation.py    # Validate all player inputs against the encounter
+        prior_analyses.py # Lookup prior player and party results
     gearsets/
         models.py         # SavedGearset and GearsetLibrary (ID-keyed, strict)
         legacy.py         # Migration from the legacy browser-store format
@@ -72,16 +83,19 @@ crit_app_v2/
         encounter.py      # Encounter persistence mapping and queries
         player_analysis.py # Player-analysis persistence and queries
         party_analysis.py # Party-analysis persistence and queries
+        analysis_blobs.py # Rotation and distribution blob storage
         errors.py         # Analysis error persistence
         access.py         # Analysis access persistence
         setup.py          # Database and blob-store initialization
+    analysis_history/     # Browser analysis-history models and storage
+    figures/              # Analysis result visualizations
     ui/                   # DMC components and presentation adapters
     callbacks/            # Callback modules imported by pages (e.g. gearsets.py)
     pages/                # Dash pages and callbacks
 ```
 
-`game_data`, provider and FFLogs models, and `analysis` domain modules should
-remain framework-independent and usable by pages, tests, scripts, and
+`game_data`, provider and FFLogs models, and player and party analysis modules
+should remain framework-independent and usable by pages, tests, scripts, and
 persistence without a Dash app. UI modules may depend on these domain packages,
 but domain code must not depend on UI modules.
 
@@ -175,10 +189,11 @@ Tenacity rules are domain invariants:
 - Tanks require Tenacity.
 - Non-tanks must not provide Tenacity.
 
-`analysis.models.PlayerAnalysisStats` composes a `ValidatedRoleBuild` with the
-selected job and party bonus. It exposes flat stat accessors for analysis code;
-keep job/role agreement in this model and keep derived calculations such as
-party bonus and weapon delay in framework-independent analysis code.
+`player_analysis.preparation.models.PlayerAnalysisStats` composes a
+`ValidatedRoleBuild` with the selected job and party bonus. It exposes flat
+stat accessors for analysis code; keep job/role agreement in this model and
+keep derived calculations such as party bonus and weapon delay in
+framework-independent analysis code.
 
 Role and stat metadata must be framework-independent and must not contain
 `html.*`, `dbc.*`, or `dmc.*` components. UI adapters resolve metadata and turn
@@ -208,22 +223,22 @@ Etro and XIVGear parsing should produce typed domain data or typed errors, not
 component-specific tuples, feedback elements, hidden flags, or validation
 booleans. UI callbacks decide how to render a successful result or error.
 
-The legacy `report` table stores build provider and build ID. If a selected
-XIVGear `build_index` must survive persistence, add an explicit schema
-migration and persistence mapping for it; do not silently discard it.
+Player analyses can retain build provider and URL references, including a
+selected XIVGear index. Preserve these through the explicit report schema and
+persistence mapping; do not silently discard a selected index.
 
 Pydantic-to-row and row-to-Pydantic conversions belong in the corresponding
 `crit_app_v2.db` domain module. Keep those mappings out of Dash callbacks and
 analysis models. Queries should select named columns and convert database
 records into typed models at the persistence boundary.
 
-### Encounter data and player analysis
+### Encounter data and analysis preparation
 
 FFLogs responses are normalized into `fflogs_encounters.models.Encounter` and
 `EncounterPlayer` on the server. Browser stores are presentation state, not a
 trusted source for encounter roster, job, role, pets, or excluded enemies.
 
-- On a successful player-analyzeable encounter load, persist the validated
+- On a successful analyzable encounter load, persist the validated
   `Encounter` with `db.encounter.save_encounter`.
 - At analysis submission, compare the current URL with the loaded encounter
   identifiers, then load the trusted encounter with `db.encounter.load_encounter`.
@@ -231,9 +246,66 @@ trusted source for encounter roster, job, role, pets, or excluded enemies.
   inputs.
 - Replace a fight's encounter rows atomically when saving its roster, so stale
   participants do not remain in the database.
-- Prepare player analysis through `analysis.models.PreparedPlayerAnalysis`
-  before rotation analysis. Keep rotation calculations in domain code and row
-  mapping in the persistence layer; callbacks orchestrate these operations.
+- Use `fflogs_encounters.encounter_preparation.prepare_encounter` for the shared
+  URL and trusted-encounter boundary. Keep phase normalization and validation
+  in preparation and prepared models, not duplicated in callbacks.
+- Use `EncounterPlayer` for a human player and stable player IDs to associate
+  builds and results. Use actor or participant for arbitrary FFLogs actors; pets
+  and Limit Break are not player build inputs. Duplicate player names and jobs
+  must not change identity.
+- `PlayerAnalysisInput` pairs an encounter player with `PlayerAnalysisStats`.
+  `PreparedPlayerAnalysis` adds validated encounter, phase, and level context.
+  `PreparedPartyAnalysis` owns the shared context and exactly one input for
+  each trusted roster player; `player_analyses()` supplies the corresponding
+  prepared player contexts.
+- Party preparation validates the raw stat payload shape and identifiers,
+  roster coverage, and each player's complete build before any prior-result
+  lookup or calculation. Derive job, role, level, and party bonus from trusted
+  encounter and reference data. Return typed preparation errors for callbacks
+  to translate into safe feedback; presentation statuses do not replace
+  server-side validation.
+
+### Player and party analysis workflows
+
+- Keep player preparation, calculation, and persistence independently callable
+  so standalone and party workflows can compose them in different orders.
+  Callbacks orchestrate these boundaries; database mapping stays in `db/`.
+- Player calculation returns full-resolution results. Compaction belongs to
+  persistence for display and percentile calculations. A party calculation
+  must retain full-resolution player results through clipping and aggregation
+  before compacting or saving them; compact saved player distributions are not
+  a substitute for the inputs to party aggregation. Player display results use
+  active-time DPS; a calculation normalized to total damage cannot be saved as
+  an active-time DPS distribution without the appropriate conversion or
+  recalculation.
+- Provider references are not part of numerical analysis identity. Prior-player
+  lookup matches encounter, player, phase, stats, and party bonus independently
+  of provider metadata. The party quick-load tool supplies stats only; it does
+  not track or persist build provenance for party submission. A matching player
+  analysis may be reused even if it already has a provider reference.
+- The party workflow currently prepares the full roster and finds matching
+  player and party analyses; full calculation, clipping, aggregation, and party
+  result loading remain future work. When loading a saved party, check the
+  party and all linked player redo flags before invoking individual refreshes:
+  if any needs recomputation, rebuild the entire party and its player results.
+  Otherwise load the saved display results. The current player save API does
+  not yet provide the complete party recomputation and clipping workflow; extend
+  its contracts as needed rather than pushing player persistence into the outer
+  loop. Keep each calculation associated with the correct prepared player.
+
+### Party build entry
+
+- Reuse shared player stat inputs and draft validation. Group player builds by
+  role, identify rows and forms by player ID, and show concise per-player
+  readiness feedback. Submitted values still pass strict preparation.
+- Batch gearset loading is optional: silently skip empty links, process other
+  players independently, and collect issues for dismissible feedback. Require
+  a specific XIVGear set, validate provider output and role, and overwrite a
+  player's stat fields on a successful fetch. Preserve existing form values for
+  unsuccessful or skipped entries.
+- Prefer Python callbacks for routine form and batch-fetch behavior, with
+  loading feedback for work that may take time. The quick-build table should
+  support pasting multiple rows of links and visually fit the DMC interface.
 
 ### V1 to V2 Migration
 
@@ -270,6 +342,9 @@ trusted source for encounter roster, job, role, pets, or excluded enemies.
   and propagated or normalized exceptions. Mark empty modules and unfinished
   functions as placeholders rather than describing intended functionality as
   implemented.
+- Saved distribution blobs contain Python pickle references. When moving a
+  persisted class, provide a compatible import path or explicitly migrate and
+  verify affected blobs before removing the old path.
 - Keep the v2 application package independently runnable. Configure its Dash
   pages folder explicitly and use v2-qualified imports.
 - Prefer `dmc.Container` for page width, `dmc.Paper` for semantic sections,
@@ -357,6 +432,9 @@ rule, consolidate the code instead of testing it twice.
   walking component trees; prefer one app-wiring test (every static callback
   ID exists in the layout) over per-component ID assertions. Keep structural
   assertions only for accessibility and known regressions.
+- Use browser tests for interactions that cannot be established by calling a
+  callback, such as multi-row paste and dynamic form behavior. The opt-in suite
+  is under `tests/crit_app_v2/e2e/` and runs with `pytest --run-browser`.
 
 ### Conventions
 
