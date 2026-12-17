@@ -21,7 +21,8 @@ from crit_app_v2.build_providers.party_builds import (
     PartyBuildIssueKind,
     fetch_party_builds,
 )
-from crit_app_v2.db.encounter import save_encounter
+from crit_app_v2.config import DEBUG
+from crit_app_v2.db.encounter import load_encounter, save_encounter
 from crit_app_v2.fflogs_encounters.encounter_preparation import (
     EncounterPreparationError,
     prepare_encounter,
@@ -56,10 +57,49 @@ from crit_app_v2.ui.party_builds import (
 dash.register_page(__name__, path="/party_analysis", name="Party Analysis")
 logger = logging.getLogger(__name__)
 
+# Reproducible local input for working on the party analysis pipeline.
+_DEV_REPORT_ID = "A1FvgV7JtLYhfp8T"
+_DEV_FIGHT_ID = 377
+_DEV_STAT_ORDER = (
+    Stats.MAIN_STAT,
+    Stats.DETERMINATION,
+    Stats.SPEED_STAT,
+    Stats.CRITICAL_HIT,
+    Stats.DIRECT_HIT,
+    Stats.WEAPON_DAMAGE,
+    Stats.TENACITY,
+)
+_DEV_BUILD_VALUES = {
+    1356: (6472, 3146, 420, 3595, 1230, 158, 676),
+    1357: (6472, 3146, 420, 3595, 1230, 158, 676),
+    1358: (6496, 2866, 1237, 3388, 1014, 158),
+    1362: (6496, 2866, 1237, 3388, 1014, 158),
+    1359: (6516, 2586, 474, 3605, 1982, 158),
+    1360: (6513, 2586, 420, 3605, 2036, 158),
+    1361: (6513, 2765, 474, 3585, 1823, 158),
+    794: (6513, 2449, 420, 3548, 2230, 158),
+}
+
 
 def layout() -> dmc.Container:
-    """Render the party encounter input."""
-    return dmc.Container(party_fflogs_encounter_card(), size="xl", py="xl")
+    """Render the party form with a saved example when running in debug mode."""
+    encounter = None
+    if DEBUG:
+        try:
+            encounter = load_encounter(_DEV_REPORT_ID, _DEV_FIGHT_ID)
+        except (sqlite3.Error, ValueError):
+            logger.exception("Unable to load the example party encounter")
+    builds = (
+        {
+            player_id: dict(zip(_DEV_STAT_ORDER[: len(values)], values, strict=True))
+            for player_id, values in _DEV_BUILD_VALUES.items()
+        }
+        if encounter is not None
+        else None
+    )
+    return dmc.Container(
+        party_fflogs_encounter_card(encounter, builds), size="xl", py="xl"
+    )
 
 
 @callback(

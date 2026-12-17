@@ -1,7 +1,10 @@
 """Quick gearset-link input for an encounter's party."""
 
+from collections.abc import Mapping
+
 import dash_mantine_components as dmc
 from dash import dash_table, dcc, html
+from dash.types import NumberType
 
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
 from crit_app_v2.game_data import (
@@ -25,12 +28,15 @@ _STAT_ORDER = (
 )
 
 
-def _player_build(player: EncounterPlayer) -> dmc.AccordionItem:
+def _player_build(
+    player: EncounterPlayer, values: Mapping[Stats, int] | None = None
+) -> dmc.AccordionItem:
     """Create a player's job-stats panel using their FFLogs player ID."""
+    values = values or {}
     stat_fields = [
         dmc.GridCol(
             stat_input(
-                value=None,
+                value=values.get(stat),
                 stat_input=STAT_INPUTS[stat],
                 role=player.role,
                 input_id={
@@ -83,15 +89,21 @@ def _player_build(player: EncounterPlayer) -> dmc.AccordionItem:
     )
 
 
-def party_build_accordion(encounter: Encounter) -> dmc.Stack:
+def party_build_accordion(
+    encounter: Encounter, builds: Mapping[int, Mapping[Stats, int]] | None = None
+) -> dmc.Stack:
     """Group player build panels by combat role in the standard party order."""
     players_by_role = encounter.players_by_role()
+    builds = builds or {}
     sections = [
         dmc.Stack(
             [
                 dmc.Title(role.value, order=4),
                 dmc.Accordion(
-                    [_player_build(player) for player in players_by_role[role]],
+                    [
+                        _player_build(player, builds.get(player.player_id, {}))
+                        for player in players_by_role[role]
+                    ],
                     id={"type": "party-role-accordion", "role": role.value},
                     multiple=True,
                     keepMountedMode="display-none",
@@ -112,7 +124,9 @@ def party_build_accordion(encounter: Encounter) -> dmc.Stack:
     return dmc.Stack(sections, gap="md")
 
 
-def quick_build_rows(encounter: Encounter) -> list[dict[str, str | int]]:
+def quick_build_rows(
+    encounter: Encounter,
+) -> list[dict[str | float | int, str | NumberType | bool]]:
     """Create an editable link row for each player in roster order."""
     return [
         {
@@ -136,8 +150,11 @@ def quick_build_columns(*, editable: bool = True) -> list[dash_table.DataTable.C
     ]
 
 
-def quick_build_input() -> dmc.Box:
-    """Create the initially hidden, editable party gearset-link grid."""
+def quick_build_input(
+    encounter: Encounter | None = None,
+    builds: Mapping[int, Mapping[Stats, int]] | None = None,
+) -> dmc.Box:
+    """Create the editable gearset grid and render builds for a loaded encounter."""
     return dmc.Box(
         dmc.Stack(
             [
@@ -164,7 +181,7 @@ def quick_build_input() -> dmc.Box:
                         ),
                         dash_table.DataTable(
                             id="party-quick-build-grid",
-                            data=[],
+                            data=quick_build_rows(encounter) if encounter else [],
                             columns=quick_build_columns(),
                             editable=True,
                             sort_action="none",
@@ -264,7 +281,12 @@ def quick_build_input() -> dmc.Box:
                                 justify="space-between",
                                 align="center",
                             ),
-                            dmc.Box(id="party-build-accordion"),
+                            dmc.Box(
+                                party_build_accordion(encounter, builds)
+                                if encounter
+                                else None,
+                                id="party-build-accordion",
+                            ),
                             dmc.Group(
                                 [
                                     dmc.Button(
@@ -293,5 +315,5 @@ def quick_build_input() -> dmc.Box:
             gap="xl",
         ),
         id="party-quick-build-input",
-        style={"display": "none"},
+        style={"display": "block" if encounter else "none"},
     )

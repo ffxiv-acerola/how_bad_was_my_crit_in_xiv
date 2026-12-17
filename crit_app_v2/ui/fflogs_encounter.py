@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import dash_mantine_components as dmc
@@ -9,7 +10,7 @@ from dash import dcc
 from dash_iconify import DashIconify
 
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer
-from crit_app_v2.game_data import JOB_SPECS, Role
+from crit_app_v2.game_data import JOB_SPECS, Role, Stats
 from crit_app_v2.game_data.encounters import get_phase_options
 from crit_app_v2.ui.party_builds import quick_build_input
 
@@ -89,12 +90,23 @@ def _player_radio(player: EncounterPlayer, selected_role: Role) -> dmc.Radio:
     )
 
 
-def party_fflogs_encounter_card() -> dmc.Paper:
+def party_fflogs_encounter_card(
+    encounter: Encounter | None = None,
+    builds: Mapping[int, Mapping[Stats, int]] | None = None,
+) -> dmc.Paper:
     """Create the party analysis introduction, encounter form, and build sections."""
+    phase_data, phase_value, phase_style = (
+        phase_select_state(encounter)
+        if encounter is not None
+        else ([{"value": "0", "label": "Entire Fight"}], "0", _HIDDEN)
+    )
     return dmc.Paper(
         dmc.Stack(
             [
-                dcc.Store(id="party-loaded-encounter"),
+                dcc.Store(
+                    id="party-loaded-encounter",
+                    data=encounter_to_store(encounter) if encounter else None,
+                ),
                 dmc.Stack(
                     [
                         dmc.Title("Party Analysis", order=1),
@@ -115,6 +127,9 @@ def party_fflogs_encounter_card() -> dmc.Paper:
                                     dmc.TextInput(
                                         id="party-fflogs-url",
                                         label="Log URL",
+                                        value=str(encounter.encounter_url.build_url)
+                                        if encounter
+                                        else None,
                                         placeholder="https://www.fflogs.com/reports/...",
                                     ),
                                     span={"base": 12, "md": 9},
@@ -131,20 +146,24 @@ def party_fflogs_encounter_card() -> dmc.Paper:
                             ],
                             gap="md",
                         ),
-                        dmc.Title(id="party-encounter-name-time", order=4),
+                        dmc.Title(
+                            encounter_title(encounter) if encounter else None,
+                            id="party-encounter-name-time",
+                            order=4,
+                        ),
                         dmc.Select(
                             id="party-phase-select",
                             label="Phase",
-                            data=[{"value": "0", "label": "Entire Fight"}],
-                            value="0",
+                            data=phase_data,
+                            value=phase_value,
                             allowDeselect=False,
                             w={"base": "100%", "md": "50%"},
-                            style=_HIDDEN,
+                            style=phase_style,
                         ),
                     ],
                     gap="md",
                 ),
-                quick_build_input(),
+                quick_build_input(encounter, builds),
             ],
             gap="xl",
         ),
