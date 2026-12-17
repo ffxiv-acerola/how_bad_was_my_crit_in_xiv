@@ -1,6 +1,7 @@
 """Tests for the initial party-analysis readiness check."""
 
 import sqlite3
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import dash
@@ -25,7 +26,14 @@ def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected, mo
     """Gate the placeholder analysis on a nonempty list of Ready statuses."""
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
     monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: object())
-    monkeypatch.setattr(party_analysis, "find_prior_party_analyses", lambda _: object())
+    monkeypatch.setattr(
+        party_analysis,
+        "find_prior_party_analyses",
+        lambda _: SimpleNamespace(party_analysis_id="saved", needs_recompute=False, players={}),
+    )
+    monkeypatch.setattr(
+        party_analysis, "load_limit_break_hits", lambda *_: pytest.fail("Saved result needs no LB query")
+    )
     result = party_analysis.analyze_party(
         n_clicks=clicks,
         encounter={"draft": "unchanged"},
@@ -124,3 +132,36 @@ def test_encounter_database_failure_shows_safe_feedback(monkeypatch):
 def test_party_build_readiness_counts_ready_statuses(statuses, expected):
     """Count Ready badges without treating other statuses as ready."""
     assert party_analysis.party_build_readiness(statuses=statuses) == expected
+
+
+def test_limit_break_failure_after_preparation_and_lookup(monkeypatch):
+    """Load LB for a party that needs computation and show safe failure feedback."""
+    from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
+    from crit_app_v2.party_analysis.prior_analyses import PriorPartyAnalyses
+
+    trusted = object()
+    prepared = SimpleNamespace(encounter=trusted, phase_id=2)
+    monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: trusted)
+    monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: prepared)
+    calls = []
+
+    def lookup(party):
+        assert party is prepared
+        calls.append("lookup")
+        return PriorPartyAnalyses({}, None, False)
+
+    error = FFLogsError(FFLogsErrorCategory.UNEXPECTED_RESPONSE, detail="private detail")
+
+    def load(encounter, phase_id):
+        assert encounter is trusted
+        assert phase_id == 2
+        calls.append("limit break")
+        raise error
+
+    monkeypatch.setattr(party_analysis, "find_prior_party_analyses", lookup)
+    monkeypatch.setattr(party_analysis, "load_limit_break_hits", load)
+    result = party_analysis.analyze_party(
+        n_clicks=1, encounter={}, fflogs_url="log", phase="2", stat_ids=[], stats=[], status_ids=[], statuses=["Ready"]
+    )
+    assert calls == ["lookup", "limit break"]
+    assert result == party_analysis.fflogs_error_message(error)

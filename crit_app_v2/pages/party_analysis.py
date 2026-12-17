@@ -28,6 +28,7 @@ from crit_app_v2.fflogs_encounters.encounter_preparation import (
 )
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
+from crit_app_v2.fflogs_encounters.limit_break import load_limit_break_hits
 from crit_app_v2.fflogs_encounters.models import Encounter
 from crit_app_v2.game_data import Role, Stats
 from crit_app_v2.game_data.encounters import is_party_analyzeable
@@ -335,7 +336,7 @@ def analyze_party(
     status_ids,
     statuses,
 ):
-    """Prepare every submitted player and find prior analyses before calculation."""
+    """Prepare the party, look up saved results, and load needed Limit Break hits."""
     if not n_clicks:
         return no_update
     if not statuses or any(status != "Ready" for status in statuses):
@@ -360,8 +361,18 @@ def analyze_party(
             )
         return "The party encounter or builds are invalid. Review the log and player stats."
     try:
-        find_prior_party_analyses(prepared)
+        prior = find_prior_party_analyses(prepared)
     except sqlite3.Error:
         logger.exception("Unable to look up prior party analyses")
         return "Previous analyses are unavailable. Please try again later."
+    if (
+        prior.party_analysis_id is None
+        or prior.needs_recompute
+        or any(player.needs_recompute for player in prior.players.values())
+    ):
+        try:
+            _ = load_limit_break_hits(prepared.encounter, prepared.phase_id)
+        except FFLogsError as error:
+            logger.exception("Unable to load Limit Break damage for party analysis")
+            return fflogs_error_message(error)
     return "Party analysis is not available yet."
