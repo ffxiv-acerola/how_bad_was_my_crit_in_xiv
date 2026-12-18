@@ -167,26 +167,21 @@ def test_party_preview_advances_by_player(tick, percent, label, running):
     assert [index for index, icon in enumerate(icons) if icon.children.bg == "teal.9"] == ([tick] if running else [])
 
 
-def test_debug_submission_schedules_snapshot_from_prepared_inputs(monkeypatch, tmp_path):
-    """Pass validated inputs to the dev worker and let it check snapshot reuse."""
+def test_debug_submission_uses_normal_prior_lookup_and_progress_preview(monkeypatch):
+    """Debug mode follows the same prepared analysis workflow as production."""
     player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player")
     prepared = SimpleNamespace(players=[SimpleNamespace(player=player)])
 
-    def start(received, root):
+    def lookup(received):
         assert received is prepared
-        assert root == tmp_path / "dev-party-snapshots"
-        return "capture-key"
+        calls.append(received)
+
+    calls = []
 
     monkeypatch.setattr(party_analysis, "DEBUG", True)
-    monkeypatch.setattr(party_analysis, "BLOB_URI", tmp_path)
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
     monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: prepared)
-    monkeypatch.setattr(party_analysis, "start_snapshot_run", start)
-    monkeypatch.setattr(
-        party_analysis,
-        "find_prior_party_analyses",
-        lambda _: pytest.fail("Development results are separate from saved analyses"),
-    )
+    monkeypatch.setattr(party_analysis, "find_prior_party_analyses", lookup)
     feedback, progress, ticks, max_ticks = party_analysis.analyze_party(
         n_clicks=1,
         encounter={"loaded": True},
@@ -198,5 +193,6 @@ def test_debug_submission_schedules_snapshot_from_prepared_inputs(monkeypatch, t
         statuses=["Ready"],
     )
     assert feedback == ""
-    assert progress["snapshot_run"] == "capture-key"
-    assert (ticks, max_ticks) == (0, -1)
+    assert calls == [prepared]
+    assert progress == {"encounter": {"loaded": True}, "jobs": [("war", "Warrior", "Test player")]}
+    assert (ticks, max_ticks) == (0, 1)

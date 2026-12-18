@@ -31,7 +31,6 @@ def calculate_player_analysis(
     rotation_delta: int | None = None,
     rotation_step: float | None = None,
     action_delta: int | None = None,
-    retain_action_moments: bool = False,
 ) -> PlayerCalculation:
     """Calculate a full player rotation without compacting its distributions.
 
@@ -47,9 +46,6 @@ def calculate_player_analysis(
     rotation_delta, rotation_step, action_delta
         Optional discretization and sampling overrides for the rotation analyzer.
         Omitted values use the encounter level's player calculation settings.
-    retain_action_moments
-        Preserve per-action moments for development snapshots.
-
     Returns
     -------
     PlayerCalculation
@@ -66,9 +62,7 @@ def calculate_player_analysis(
         rotation_delta=rotation_delta,
         rotation_step=rotation_step,
         action_delta=action_delta,
-        retain_action_moments=retain_action_moments,
     )
-    prepare_rotation_result(job_result, trim=not retain_action_moments)
-    if not retain_action_moments:
-        trim_action_distributions(job_result)
+    prepare_rotation_result(job_result)
+    trim_action_distributions(job_result)
     return PlayerCalculation(rotation=rotation, job_result=job_result)

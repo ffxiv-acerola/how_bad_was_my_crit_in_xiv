@@ -21,7 +21,7 @@ from crit_app_v2.build_providers.party_builds import (
     PartyBuildIssueKind,
     fetch_party_builds,
 )
-from crit_app_v2.config import BLOB_URI, DEBUG
+from crit_app_v2.config import DEBUG
 from crit_app_v2.db.encounter import load_encounter, save_encounter
 from crit_app_v2.fflogs_encounters.encounter_preparation import (
     EncounterPreparationError,
@@ -32,10 +32,6 @@ from crit_app_v2.fflogs_encounters.errors import FFLogsError
 from crit_app_v2.fflogs_encounters.models import Encounter
 from crit_app_v2.game_data import JOB_SPECS, Role, Stats
 from crit_app_v2.game_data.encounters import is_party_analyzeable
-from crit_app_v2.party_analysis.dev_snapshots import (
-    get_snapshot_run,
-    start_snapshot_run,
-)
 from crit_app_v2.party_analysis.preparation import (
     PartyPreparationError,
     PartyPreparationErrorCode,
@@ -376,24 +372,6 @@ def show_party_progress(preview, ticks, encounter):
     jobs = preview["jobs"]
     completed = min(ticks or 0, len(jobs))
     active = completed < len(jobs)
-    status = None
-    if "snapshot_run" in preview:
-        run = get_snapshot_run(preview["snapshot_run"])
-        completed = run.completed if run is not None else 0
-        future = run.future if run is not None else None
-        active = future is not None and not future.done()
-        if future is None:
-            status = "Snapshot run is unavailable. Click Analyze party to retry."
-        elif not active:
-            try:
-                path, reused = future.result()
-                completed = len(jobs)
-                status = f"Snapshot {'unchanged' if reused else 'saved'} at {path}"
-            except FFLogsError as error:
-                status = fflogs_error_message(error)
-            except Exception:
-                logger.exception("Unable to capture the development party snapshot")
-                status = "Could not save the party snapshot. Check the server log."
     icons = []
     for index, (glyph, job, player) in enumerate(jobs):
         current = active and index == completed
@@ -415,12 +393,11 @@ def show_party_progress(preview, ticks, encounter):
             )
         )
 
-    if status is None and active and completed < len(jobs):
+    if active:
         _, job, player = jobs[completed]
-        verb = "Analyzing" if "snapshot_run" in preview else "Preview"
-        status = f"{verb} {completed + 1} of {len(jobs)} · {job} · {player}"
-    if status is None:
-        status = "Saving snapshot…" if active else "Progress preview complete."
+        status = f"Preview {completed + 1} of {len(jobs)} · {job} · {player}"
+    else:
+        status = "Progress preview complete."
     return {}, icons, 100 * completed / len(jobs), status, active, not active
 
 
@@ -449,7 +426,7 @@ def analyze_party(
     status_ids,
     statuses,
 ):
-    """Prepare the party and start a development snapshot or progress preview."""
+    """Prepare the party, check prior analyses, and start the progress preview."""
     unchanged = (no_update,) * 3
     if not n_clicks:
         return (no_update, *unchanged)
@@ -479,15 +456,14 @@ def analyze_party(
             "The party encounter or builds are invalid. Review the log and player stats.",
             *unchanged,
         )
-    if not DEBUG:
-        try:
-            _ = find_prior_party_analyses(prepared)
-        except sqlite3.Error:
-            logger.exception("Unable to look up prior party analyses")
-            return (
-                "Previous analyses are unavailable. Please try again later.",
-                *unchanged,
-            )
+    try:
+        _ = find_prior_party_analyses(prepared)
+    except sqlite3.Error:
+        logger.exception("Unable to look up prior party analyses")
+        return (
+            "Previous analyses are unavailable. Please try again later.",
+            *unchanged,
+        )
     jobs = [
         (
             JOB_SPECS[entry.player.job].icon_glyph,
@@ -496,7 +472,4 @@ def analyze_party(
         )
         for entry in prepared.players
     ]
-    if DEBUG:
-        run_id = start_snapshot_run(prepared, BLOB_URI / "dev-party-snapshots")
-        return "", {"encounter": encounter, "jobs": jobs, "snapshot_run": run_id}, 0, -1
     return "", {"encounter": encounter, "jobs": jobs}, 0, len(jobs)

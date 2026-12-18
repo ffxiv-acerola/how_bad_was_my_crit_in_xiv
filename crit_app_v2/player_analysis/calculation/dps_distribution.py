@@ -123,12 +123,8 @@ class JobAnalysisResult(Protocol):
     unique_actions_distribution: Mapping[str, ActionDistributionInput]
 
 
-def prepare_rotation_result(result: JobAnalysisResult, *, trim: bool = True) -> None:
-    """Validate the analyzer's rotation PDF and moments, trimming tails by default.
-
-    With trim disabled, validate mass while preserving the original arrays for
-    development snapshots.
-    """
+def prepare_rotation_result(result: JobAnalysisResult) -> None:
+    """Validate the analyzer's rotation PDF and moments and trim its tails."""
     density, support = _validated_distribution_arrays(
         result.rotation_dps_distribution, result.rotation_dps_support, uniform=True
     )
@@ -145,14 +141,9 @@ def prepare_rotation_result(result: JobAnalysisResult, *, trim: bool = True) -> 
         raise ValueError(
             "Rotation variance and standard deviation must be nonnegative."
         )
-    if trim:
-        result.rotation_dps_distribution, result.rotation_dps_support = (
-            _trim_validated_distribution(density, support)
-        )
-    else:
-        area = float(np.trapezoid(np.maximum(density, 0.0), support))
-        if not np.isfinite(area) or area <= 0:
-            raise ValueError("Rotation distribution must have positive finite mass.")
+    result.rotation_dps_distribution, result.rotation_dps_support = (
+        _trim_validated_distribution(density, support)
+    )
 
 
 class ActionDistribution(BaseModel):

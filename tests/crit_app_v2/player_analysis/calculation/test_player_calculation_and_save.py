@@ -27,8 +27,7 @@ from crit_app_v2.player_analysis.persistence import save as save_player_analysis
     ],
     ids=["nonuniform", "zero-mass", "nan-density", "length", "moment", "variance", "std"],
 )
-@pytest.mark.parametrize("trim", [True, False], ids=["trimmed", "raw-snapshot"])
-def test_rotation_validation_rejects_invalid_results(changes, message, trim):
+def test_rotation_validation_rejects_invalid_results(changes, message):
     """Reject malformed analyzer output at the player calculation boundary."""
     fields = dict(
         rotation_dps_support=np.array([0, 1, 2]),
@@ -40,7 +39,7 @@ def test_rotation_validation_rejects_invalid_results(changes, message, trim):
     )
     fields.update(changes)
     with pytest.raises(ValueError, match=message):
-        prepare_rotation_result(SimpleNamespace(**fields), trim=trim)
+        prepare_rotation_result(SimpleNamespace(**fields))
 
 
 @pytest.mark.parametrize("analysis_time", [100.0, 1.0], ids=["active-dps", "total-damage"])
@@ -94,9 +93,8 @@ def test_player_calculation_keeps_full_resolution_until_save(
             analysis_blobs.load_distribution_blob("test-id", tmp_path)
 
 
-@pytest.mark.parametrize("retain_action_moments", [False, True], ids=["normal", "snapshot"])
-def test_calculation_trims_tails_without_reducing_sampling(make_prepared, monkeypatch, retain_action_moments):
-    """Trim rotation and action tails, preserving raw arrays for development snapshots."""
+def test_calculation_trims_tails_without_reducing_sampling(make_prepared, monkeypatch):
+    """Trim rotation and action tails while keeping the original sampling grid."""
     prepared = make_prepared(Role.TANK, Job.WARRIOR)
     support = np.linspace(-10, 10, 2001)
     density = np.exp(-(support**2) / 2)
@@ -112,16 +110,10 @@ def test_calculation_trims_tails_without_reducing_sampling(make_prepared, monkey
     )
     monkeypatch.setattr(player_calculation, "rotation_analysis", lambda *args, **kwargs: result)
     rotation = SimpleNamespace(rotation_df=pd.DataFrame(), fight_dps_time=100)
-    actual = player_calculation.calculate_player_analysis(
-        prepared, rotation=rotation, retain_action_moments=retain_action_moments
-    ).job_result
+    actual = player_calculation.calculate_player_analysis(prepared, rotation=rotation).job_result
     action = actual.unique_actions_distribution["action"]
-    if retain_action_moments:
-        assert actual.rotation_dps_support is support
-        assert action["support"] is support
-    else:
-        assert 500 < len(actual.rotation_dps_support) < len(support)
-        assert not np.shares_memory(actual.rotation_dps_support, support)
-        assert not np.shares_memory(action["support"], support)
-        assert np.trapezoid(actual.rotation_dps_distribution, actual.rotation_dps_support) == pytest.approx(1.0)
-        assert np.trapezoid(action["dps_distribution"], action["support"]) == pytest.approx(1.0)
+    assert 500 < len(actual.rotation_dps_support) < len(support)
+    assert not np.shares_memory(actual.rotation_dps_support, support)
+    assert not np.shares_memory(action["support"], support)
+    assert np.trapezoid(actual.rotation_dps_distribution, actual.rotation_dps_support) == pytest.approx(1.0)
+    assert np.trapezoid(action["dps_distribution"], action["support"]) == pytest.approx(1.0)
