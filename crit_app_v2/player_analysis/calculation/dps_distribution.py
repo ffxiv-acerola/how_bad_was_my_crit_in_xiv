@@ -114,6 +114,33 @@ class JobAnalysisResult(Protocol):
     unique_actions_distribution: Mapping[str, ActionDistributionInput]
 
 
+def validate_rotation_result(result: JobAnalysisResult) -> None:
+    """Validate the analyzer's full-resolution rotation PDF and moments."""
+    support = _validated_array(result.rotation_dps_support)
+    density = _validated_array(result.rotation_dps_distribution)
+    if len(support) != len(density):
+        raise ValueError("Distribution and support arrays must have equal lengths.")
+    spacing = np.diff(support)
+    if spacing[0] <= 0 or not np.allclose(spacing, spacing[0], rtol=1e-9, atol=1e-8):
+        raise ValueError("Rotation support must be uniformly increasing.")
+    area = float(np.trapezoid(np.maximum(density, 0.0), support))
+    if not np.isfinite(area) or area <= 0:
+        raise ValueError("Rotation distribution must have positive finite mass.")
+    if not np.isfinite(
+        [
+            result.rotation_mean,
+            result.rotation_variance,
+            result.rotation_std,
+            result.rotation_skewness,
+        ]
+    ).all():
+        raise ValueError("Rotation moments must be finite.")
+    if result.rotation_variance < 0 or result.rotation_std < 0:
+        raise ValueError(
+            "Rotation variance and standard deviation must be nonnegative."
+        )
+
+
 class ActionDistribution(BaseModel):
     """Compact probability distribution for one unique action."""
 

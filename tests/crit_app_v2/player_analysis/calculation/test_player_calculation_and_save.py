@@ -10,7 +10,36 @@ import pytest
 from crit_app_v2.db import analysis_blobs
 from crit_app_v2.game_data import Job, Role
 from crit_app_v2.player_analysis.calculation import player_calculation
+from crit_app_v2.player_analysis.calculation.dps_distribution import validate_rotation_result
 from crit_app_v2.player_analysis.persistence import save as save_player_analysis
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"rotation_dps_support": np.array([0, 1, 3])}, "uniformly"),
+        ({"rotation_dps_distribution": np.zeros(3)}, "positive finite mass"),
+        ({"rotation_dps_distribution": np.array([0, np.nan, 0])}, "finite"),
+        ({"rotation_dps_support": np.array([0, 1])}, "equal lengths"),
+        ({"rotation_mean": np.inf}, "moments"),
+        ({"rotation_variance": -1}, "nonnegative"),
+        ({"rotation_std": -1}, "nonnegative"),
+    ],
+    ids=["nonuniform", "zero-mass", "nan-density", "length", "moment", "variance", "std"],
+)
+def test_rotation_validation_rejects_invalid_results(changes, message):
+    """Reject malformed analyzer output at the player calculation boundary."""
+    fields = dict(
+        rotation_dps_support=np.array([0, 1, 2]),
+        rotation_dps_distribution=np.array([0, 1, 0]),
+        rotation_mean=1.0,
+        rotation_variance=1.0,
+        rotation_std=1.0,
+        rotation_skewness=0.0,
+    )
+    fields.update(changes)
+    with pytest.raises(ValueError, match=message):
+        validate_rotation_result(SimpleNamespace(**fields))
 
 
 @pytest.mark.parametrize("analysis_time", [100.0, 1.0], ids=["active-dps", "total-damage"])
@@ -71,6 +100,11 @@ def test_calculation_trims_tails_without_reducing_sampling(make_prepared, monkey
     support = np.linspace(-10, 10, 2001)
     density = np.exp(-(support**2) / 2)
     result = SimpleNamespace(
+        t=100,
+        rotation_mean=0.0,
+        rotation_variance=1.0,
+        rotation_std=1.0,
+        rotation_skewness=0.0,
         rotation_dps_support=support,
         rotation_dps_distribution=density,
         unique_actions_distribution={"action": {"support": support, "dps_distribution": density}},

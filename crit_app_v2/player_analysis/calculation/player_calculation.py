@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from crit_app_v2.player_analysis.calculation.dps_distribution import (
     JobAnalysisResult,
     trim_job_analysis,
+    validate_rotation_result,
 )
 from crit_app_v2.player_analysis.calculation.rotation_analysis import rotation_analysis
 from crit_app_v2.player_analysis.calculation.rotation_table import (
@@ -71,6 +72,7 @@ def calculate_player_analysis(
         action_delta=action_delta,
         retain_action_moments=retain_action_moments,
     )
+    validate_rotation_result(job_result)
     if not retain_action_moments:
         trim_job_analysis(job_result)
     return PlayerCalculation(rotation=rotation, job_result=job_result)
