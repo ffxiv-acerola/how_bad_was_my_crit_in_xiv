@@ -16,6 +16,7 @@ from crit_app_v2.build_providers import xivgear
 from crit_app_v2.build_providers.models import XivGearResponse
 from crit_app_v2.db.setup import initialize_database
 from crit_app_v2.fflogs_encounters import encounters
+from crit_app_v2.party_analysis import calculation as party_calculation
 from crit_app_v2.player_analysis.calculation import player_calculation
 from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 
@@ -120,18 +121,27 @@ def _rotation(_prepared: PreparedPlayerAnalysis):
         fight_dps_time=100.0,
         fight_name="Black Cat",
         fight_start_time=0,
+        fight_end_time=100_000,
+        kill=False,
     )
 
 
-def _distribution(*_args, **_kwargs):
+def _distribution(_prepared, _rotation_df, analysis_time, **_kwargs):
     """Return a small valid distribution without querying FFLogs."""
-    support = np.array([1000.0, 1500.0, 2000.0])
-    density = np.array([0.0002, 0.0004, 0.0002])
+    if analysis_time == 1:
+        time.sleep(0.4)
+        support = np.array([99980.0, 100000.0, 100020.0])
+        density = np.array([0.025, 0.05, 0.025])
+        mean, variance = 100000.0, 200.0
+    else:
+        support = np.array([1000.0, 1500.0, 2000.0])
+        density = np.array([0.0002, 0.0004, 0.0002])
+        mean, variance = 1500.0, 1.0
     return SimpleNamespace(
-        t=100.0,
-        rotation_mean=1500.0,
-        rotation_variance=1.0,
-        rotation_std=1.0,
+        t=analysis_time,
+        rotation_mean=mean,
+        rotation_variance=variance,
+        rotation_std=np.sqrt(variance),
         rotation_skewness=0.0,
         rotation_dps_distribution=density,
         rotation_dps_support=support,
@@ -160,6 +170,7 @@ def main():
         with (
             patch.object(player_calculation, "build_rotation_table", new=_rotation),
             patch.object(player_calculation, "rotation_analysis", new=_distribution),
+            patch.object(party_calculation, "build_rotation_table", new=_rotation),
         ):
             http_server = make_server("127.0.0.1", 0, server, threaded=True)
             Path(os.environ["BROWSER_TEST_PORT_FILE"]).write_text(str(http_server.server_port), encoding="utf-8")

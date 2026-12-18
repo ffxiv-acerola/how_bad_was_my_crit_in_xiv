@@ -123,8 +123,26 @@ class JobAnalysisResult(Protocol):
     unique_actions_distribution: Mapping[str, ActionDistributionInput]
 
 
-def prepare_rotation_result(result: JobAnalysisResult) -> None:
-    """Validate the analyzer's rotation PDF and moments and trim its tails."""
+def prepare_rotation_result(result: JobAnalysisResult) -> float:
+    """Validate and trim a rotation PDF, returning discarded discrete mass.
+
+    Parameters
+    ----------
+    result
+        Full-resolution analyzer result whose rotation PDF and support are
+        replaced in place with normalized, trimmed arrays.
+
+    Returns
+    -------
+    float
+        Fraction of positive discrete probability mass discarded by trimming
+        the outer tails.
+
+    Raises
+    ------
+    ValueError
+        If the rotation arrays, support grid, probability mass or moments are invalid.
+    """
     density, support = _validated_distribution_arrays(
         result.rotation_dps_distribution, result.rotation_dps_support, uniform=True
     )
@@ -141,9 +159,15 @@ def prepare_rotation_result(result: JobAnalysisResult) -> None:
         raise ValueError(
             "Rotation variance and standard deviation must be nonnegative."
         )
-    result.rotation_dps_distribution, result.rotation_dps_support = (
-        _trim_validated_distribution(density, support)
-    )
+    trimmed_density, trimmed_support = _trim_validated_distribution(density, support)
+    start = int(np.searchsorted(support, trimmed_support[0]))
+    stop = start + len(trimmed_support)
+    left, right = density[:start], density[stop:]
+    discarded = float(np.sum(left, where=left > 0) + np.sum(right, where=right > 0))
+    mass = float(np.sum(density, where=density > 0))
+    result.rotation_dps_distribution = trimmed_density
+    result.rotation_dps_support = trimmed_support
+    return discarded / mass
 
 
 class ActionDistribution(BaseModel):
@@ -216,7 +240,11 @@ class PlayerDpsDistribution(BaseModel):
 
     @classmethod
     def from_job_analysis(
-        cls, job_analysis: object, active_dps_time: float
+        cls,
+        job_analysis: object,
+        active_dps_time: float,
+        *,
+        analysis_time: float | None = None,
     ) -> "PlayerDpsDistribution":
         """Create a compact model from an ``ffxiv_stats`` rotation result.
 
@@ -226,6 +254,9 @@ class PlayerDpsDistribution(BaseModel):
             Result returned by the role-specific ``ffxiv_stats`` job analysis.
         active_dps_time
             Duration used to normalize the observed DPS.
+        analysis_time
+            Optional output normalization duration. Defaults to the original
+            result's duration; set to active DPS time to convert total damage.
 
         Returns
         -------
@@ -235,9 +266,15 @@ class PlayerDpsDistribution(BaseModel):
         Raises
         ------
         ValueError
-            If the result contains invalid, mismatched, or non-finite arrays.
+            If the output normalization time or distribution arrays are invalid.
         """
         result = cast(JobAnalysisResult, job_analysis)
+        target_time = result.t if analysis_time is None else analysis_time
+        if not np.isfinite(target_time) or target_time <= 0:
+            raise ValueError(
+                "Distribution normalization time must be positive and finite."
+            )
+        scale = result.t / target_time
         action_distributions: dict[str, ActionDistribution] = {}
         for action, values in result.unique_actions_distribution.items():
             density, support = _reduce_distribution(
@@ -246,7 +283,7 @@ class PlayerDpsDistribution(BaseModel):
                 ActionDistribution._array_size,
             )
             action_distributions[action] = ActionDistribution(
-                support=support, dps_distribution=density
+                support=support * scale, dps_distribution=density / scale
             )
         density, support = _reduce_distribution(
             result.rotation_dps_distribution,
@@ -255,13 +292,13 @@ class PlayerDpsDistribution(BaseModel):
         )
         return cls(
             active_dps_t=active_dps_time,
-            analysis_t=result.t,
-            rotation_mean=result.rotation_mean,
-            rotation_variance=result.rotation_variance,
-            rotation_std=result.rotation_std,
+            analysis_t=target_time,
+            rotation_mean=result.rotation_mean * scale,
+            rotation_variance=result.rotation_variance * scale**2,
+            rotation_std=result.rotation_std * scale,
             rotation_skewness=result.rotation_skewness,
-            rotation_dps_distribution=density,
-            rotation_dps_support=support,
+            rotation_dps_distribution=density / scale,
+            rotation_dps_support=support * scale,
             unique_actions_distribution=action_distributions,
         )
 

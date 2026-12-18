@@ -7,6 +7,8 @@ from typing import Any, ClassVar
 from pydantic import BaseModel, ConfigDict
 
 from crit_app_v2.db.connection import get_connection
+from crit_app_v2.game_data import JOB_SPECS
+from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
 
 
 class PlayerAnalysisErrorRecord(BaseModel):
@@ -70,6 +72,51 @@ class PlayerAnalysisErrorRecord(BaseModel):
             datetime.datetime.now().isoformat(),
             1,
         )
+
+
+def record_party_analysis_failure(
+    party: PreparedPartyAnalysis, message: str, error_traceback: str
+) -> None:
+    """Map a failed prepared party to the existing administrative error table.
+
+    Parameters
+    ----------
+    party
+        Validated party context and player build inputs for the failed run.
+    message
+        Internal description of the failure and its workflow stage.
+    error_traceback
+        Formatted exception traceback for administrative inspection.
+
+    Raises
+    ------
+    sqlite3.Error
+        If the party error records cannot be saved.
+    """
+    players = party.players
+    insert_error_party_analysis(
+        report_id=party.encounter.encounter_url.report_id,
+        fight_id=party.encounter.fight_id_resolved,
+        fight_phase=party.phase_id,
+        encounter_id=party.encounter.encounter_id,
+        job=[JOB_SPECS[entry.player.job].fflogs_name for entry in players],
+        player_name=[entry.player.player_name for entry in players],
+        player_id=[entry.player.player_id for entry in players],
+        main_stat_no_buff=[entry.stats.main_stat_pre_bonus for entry in players],
+        secondary_stat_no_buff=[
+            entry.stats.secondary_stat_pre_bonus for entry in players
+        ],
+        determination=[entry.stats.determination for entry in players],
+        speed=[entry.stats.speed_stat for entry in players],
+        crit=[entry.stats.critical_hit for entry in players],
+        dh=[entry.stats.direct_hit for entry in players],
+        weapon_damage=[entry.stats.weapon_damage for entry in players],
+        main_stat_multiplier=[entry.stats.party_bonus for entry in players],
+        medication_amt=-1,
+        etro_url=[""] * len(players),
+        error_message=message,
+        error_traceback=error_traceback,
+    )
 
 
 def insert_error_player_analysis(record: PlayerAnalysisErrorRecord) -> None:

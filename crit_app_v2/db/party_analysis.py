@@ -6,6 +6,65 @@ from typing import Any
 from crit_app_v2.db.connection import get_connection
 
 
+def save_party_report(
+    party_analysis_id: str,
+    report_id: str,
+    fight_id: int,
+    phase_id: int,
+    player_analysis_ids: Sequence[str],
+) -> None:
+    """Publish the complete roster of a successfully persisted party result.
+
+    Parameters
+    ----------
+    party_analysis_id
+        Canonical ID of the saved party result.
+    report_id, fight_id
+        FFLogs report and resolved fight identifiers.
+    phase_id
+        Selected phase, or zero for the entire fight.
+    player_analysis_ids
+        Four to eight unique saved player analysis IDs belonging to the party.
+
+    Raises
+    ------
+    ValueError
+        If the player analysis IDs are duplicated or the roster size is unsupported.
+    sqlite3.Error
+        If the party report row cannot be written.
+    """
+    if not 4 <= len(player_analysis_ids) <= 8 or len(set(player_analysis_ids)) != len(
+        player_analysis_ids
+    ):
+        raise ValueError(
+            "A party report requires four to eight unique player analyses."
+        )
+    members = tuple(player_analysis_ids) + (None,) * (8 - len(player_analysis_ids))
+    update_party_report_table(
+        (party_analysis_id, report_id, fight_id, phase_id, *members, 0)
+    )
+
+
+def flag_party_report_recompute(analysis_id: str) -> None:
+    """Keep an existing party flagged until all replacement results are saved.
+
+    Parameters
+    ----------
+    analysis_id
+        ID of the saved party whose result is being replaced.
+
+    Raises
+    ------
+    sqlite3.Error
+        If the recomputation flag cannot be updated.
+    """
+    with get_connection() as con:
+        _ = con.execute(
+            "UPDATE party_report SET redo_analysis_flag = 1 WHERE party_analysis_id = ?",
+            (analysis_id,),
+        )
+
+
 def check_valid_party_analysis_id(party_analysis_id: str | None) -> bool:
     """Check if a player analysis ID exists in the database.
 

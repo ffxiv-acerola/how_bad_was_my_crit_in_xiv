@@ -1,4 +1,4 @@
-"""Pickle persistence for player-analysis rotations and distributions."""
+"""Pickle persistence for player and party analysis results."""
 
 import os
 import pickle
@@ -9,10 +9,72 @@ from pathlib import Path
 from typing import cast
 
 from crit_app_v2.config import BLOB_URI
+from crit_app_v2.party_analysis.results import PartyAnalysisResult
 from crit_app_v2.player_analysis.calculation.dps_distribution import (
     PlayerDpsDistribution,
 )
 from crit_app_v2.player_analysis.calculation.rotation_table import RotationTableResult
+
+
+def save_party_analysis_blob(
+    analysis_id: str, result: PartyAnalysisResult, blob_uri: Path = BLOB_URI
+) -> None:
+    """Atomically write a compact v2 party result under its analysis ID.
+
+    Parameters
+    ----------
+    analysis_id
+        Canonical party analysis ID used to name the blob.
+    result
+        Compact party result prepared for storage.
+    blob_uri
+        Base directory for analysis blobs.
+
+    Raises
+    ------
+    OSError
+        If the destination cannot be created or written.
+    pickle.PickleError
+        If the result cannot be serialized.
+    """
+    directory = blob_uri / "party-analyses"
+    directory.mkdir(parents=True, exist_ok=True)
+    _write_pickle(directory / f"party-analysis-{analysis_id}.pkl", result)
+
+
+def load_party_analysis_blob(
+    analysis_id: str, blob_uri: Path = BLOB_URI
+) -> PartyAnalysisResult:
+    """Read an application-owned party blob, rejecting legacy result types.
+
+    Parameters
+    ----------
+    analysis_id
+        Canonical ID of the saved party analysis.
+    blob_uri
+        Base directory for analysis blobs.
+
+    Returns
+    -------
+    PartyAnalysisResult
+        Saved v2 party damage distributions and result metadata.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the party blob does not exist.
+    ValueError
+        If the saved object is not a v2 party result.
+    pickle.UnpicklingError
+        If the blob cannot be deserialized.
+    """
+    with (blob_uri / "party-analyses" / f"party-analysis-{analysis_id}.pkl").open(
+        "rb"
+    ) as file:
+        result = cast(object, pickle.load(file))
+    if not isinstance(result, PartyAnalysisResult):
+        raise ValueError("Saved distribution is not a v2 party analysis result.")
+    return result
 
 
 def save_player_analysis_blobs(

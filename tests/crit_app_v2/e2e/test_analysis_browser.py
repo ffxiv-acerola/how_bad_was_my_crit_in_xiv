@@ -220,9 +220,8 @@ def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(browser_s
     analyze.click()
     expect(analyze).to_be_disabled()
     status = page.locator("#party-progress-status")
-    expect(status).to_contain_text("Preview 1 of 8")
-    expect(status).to_contain_text("Preview 2 of 8")
-    expect(status).to_have_text("Progress preview complete.", timeout=20_000)
+    expect(status).to_contain_text("Analyzing", timeout=10_000)
+    expect(status).to_contain_text("Analysis complete", timeout=20_000)
     expect(page.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "100")
     expect(analyze).to_be_enabled()
 

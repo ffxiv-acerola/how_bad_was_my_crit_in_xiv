@@ -7,7 +7,11 @@ from unittest.mock import patch
 import dash
 import pytest
 
+from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
 from crit_app_v2.game_data import Job
+from crit_app_v2.party_analysis.runs import PartyRunProgress
+from crit_app_v2.party_analysis.workflow import PartyRunOutcome
+from crit_app_v2.ui.fflogs_errors import fflogs_error_message
 
 with patch("dash.register_page"):
     from crit_app_v2.pages import party_analysis
@@ -27,7 +31,7 @@ with patch("dash.register_page"):
 def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected, monkeypatch):
     """Gate the placeholder analysis on a nonempty list of Ready statuses."""
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
-    player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player")
+    player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player", player_id=1)
     prepared = SimpleNamespace(players=[SimpleNamespace(player=player)])
     monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: prepared)
     monkeypatch.setattr(
@@ -36,6 +40,7 @@ def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected, mo
         lambda _: SimpleNamespace(party_analysis_id="saved", needs_recompute=False, players={}),
     )
     monkeypatch.setattr(party_analysis, "DEBUG", False)
+    monkeypatch.setattr(party_analysis, "start_party_run", lambda *_: "run-id")
     result, preview, ticks, max_ticks = party_analysis.analyze_party(
         n_clicks=clicks,
         encounter={"draft": "unchanged"},
@@ -48,8 +53,9 @@ def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected, mo
     )
     assert result == expected
     if expected == "":
-        assert preview["jobs"] == [("war", "Warrior", "Test player")]
-        assert (ticks, max_ticks) == (0, 1)
+        assert preview["jobs"] == [("war", "Warrior", "Test player", 1)]
+        assert preview["run_id"] == "run-id"
+        assert (ticks, max_ticks) == (0, -1)
     else:
         assert preview is ticks is max_ticks is dash.no_update
 
@@ -144,21 +150,30 @@ def test_party_build_readiness_counts_ready_statuses(statuses, expected):
 @pytest.mark.parametrize(
     ("tick", "percent", "label", "running"),
     [
-        (0, 0, "Preview 1 of 2 · Warrior · First", True),
-        (1, 50, "Preview 2 of 2 · Warrior · Second", True),
-        (2, 100, "Progress preview complete.", False),
+        (0, 0, "Analyzing 1 of 2 · Warrior · First", True),
+        (1, 50, "Analyzing 2 of 2 · Warrior · Second", True),
+        (2, 100, "Analysis complete (50.0% party percentile). ID: saved", False),
     ],
     ids=["first-player", "same-job-second-player", "complete"],
 )
-def test_party_preview_advances_by_player(tick, percent, label, running):
-    """Advance between players who share a job and finish on the last tick."""
+def test_party_progress_advances_by_player(tick, percent, label, running, monkeypatch):
+    """Render the actual server progress for players who share a job."""
     encounter = {"fight_id_resolved": 7}
     preview = {
         "encounter": encounter,
-        "jobs": [("war", "Warrior", "First"), ("war", "Warrior", "Second")],
+        "jobs": [("war", "Warrior", "First", 11), ("war", "Warrior", "Second", 12)],
+        "run_id": "run-id",
     }
+    state = PartyRunProgress(
+        tick,
+        label,
+        11 + tick if running else None,
+        not running,
+        None if running else PartyRunOutcome("saved", 0.5, 4, False),
+    )
+    monkeypatch.setattr(party_analysis, "get_party_run", lambda _: state)
     _, icons, progress, status, disabled, timer_disabled = party_analysis.show_party_progress(
-        preview=preview, ticks=tick, encounter=encounter
+        run_data=preview, ticks=tick, encounter=encounter
     )
     assert progress == percent
     assert status == label
@@ -167,9 +182,9 @@ def test_party_preview_advances_by_player(tick, percent, label, running):
     assert [index for index, icon in enumerate(icons) if icon.children.bg == "teal.9"] == ([tick] if running else [])
 
 
-def test_debug_submission_uses_normal_prior_lookup_and_progress_preview(monkeypatch):
+def test_debug_submission_uses_normal_prior_lookup_and_progress(monkeypatch):
     """Debug mode follows the same prepared analysis workflow as production."""
-    player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player")
+    player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player", player_id=1)
     prepared = SimpleNamespace(players=[SimpleNamespace(player=player)])
 
     def lookup(received):
@@ -182,6 +197,7 @@ def test_debug_submission_uses_normal_prior_lookup_and_progress_preview(monkeypa
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
     monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: prepared)
     monkeypatch.setattr(party_analysis, "find_prior_party_analyses", lookup)
+    monkeypatch.setattr(party_analysis, "start_party_run", lambda *_: "run-id")
     feedback, progress, ticks, max_ticks = party_analysis.analyze_party(
         n_clicks=1,
         encounter={"loaded": True},
@@ -194,5 +210,22 @@ def test_debug_submission_uses_normal_prior_lookup_and_progress_preview(monkeypa
     )
     assert feedback == ""
     assert calls == [prepared]
-    assert progress == {"encounter": {"loaded": True}, "jobs": [("war", "Warrior", "Test player")]}
-    assert (ticks, max_ticks) == (0, 1)
+    assert progress == {
+        "encounter": {"loaded": True},
+        "jobs": [("war", "Warrior", "Test player", 1)],
+        "run_id": "run-id",
+    }
+    assert (ticks, max_ticks) == (0, -1)
+
+
+def test_party_progress_renders_safe_fflogs_failure(monkeypatch):
+    """Display the shared safe provider message and stop polling on failure."""
+    error = FFLogsError(FFLogsErrorCategory.FFLOGS_UNAVAILABLE, status_code=429, detail="internal response")
+    state = PartyRunProgress(done=True, fflogs_error=error)
+    monkeypatch.setattr(party_analysis, "get_party_run", lambda _: state)
+    encounter = {"fight_id_resolved": 7}
+    run = {"encounter": encounter, "run_id": "run-id", "jobs": [("war", "Warrior", "First", 11)]}
+    _, _, _, status, disabled, timer_disabled = party_analysis.show_party_progress(run, 1, encounter)
+    assert status == fflogs_error_message(error)
+    assert "internal response" not in status
+    assert not disabled and timer_disabled

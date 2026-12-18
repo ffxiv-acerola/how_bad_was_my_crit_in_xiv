@@ -1,8 +1,8 @@
 """Combine independent player distributions into party damage distributions."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from logging import getLogger
+from logging import DEBUG, ERROR, INFO, WARNING, getLogger
 from typing import cast
 
 import numpy as np
@@ -15,7 +15,7 @@ from crit_app_v2.player_analysis.calculation.dps_distribution import (
     JobAnalysisResult,
 )
 
-_FOURIER_REGULARIZATION = 1e-8
+FOURIER_REGULARIZATION = 1e-8
 _MASS_WARNING_THRESHOLD = 1e-6
 _MASS_ERROR_THRESHOLD = 1e-3
 logger = getLogger(__name__)
@@ -23,7 +23,21 @@ logger = getLogger(__name__)
 
 @dataclass(frozen=True)
 class PartyDamageDistribution:
-    """Full-resolution party damage PDF and independently computed moments."""
+    """Sampled party damage PDF and independently computed moments.
+
+    Attributes
+    ----------
+    support
+        Total damage values on the sampling grid.
+    density
+        Normalized probability density evaluated on the support.
+    mean
+        Expected total damage from the combined rotation moments.
+    variance
+        Variance of total damage.
+    skewness
+        Pearson skewness of total damage.
+    """
 
     support: FloatArray
     density: FloatArray
@@ -31,8 +45,50 @@ class PartyDamageDistribution:
     variance: float
     skewness: float
 
+    def probability_diagnostics(self, damage: float) -> float:
+        """Calculate the probability of reaching a given damage threshold.
+
+        Parameters
+        ----------
+        damage
+            Target total damage, typically the observed party damage.
+
+        Returns
+        -------
+        float
+            Probability between zero and one of dealing at least the target
+            damage. For the full fight, its complement gives the observed
+            damage percentile. For a shortened fight, it gives the probability
+            of killing the encounter by the shortened cutoff.
+
+        Notes
+        -----
+        Integrates the right tail of the normalized PDF with trapezoidal
+        quadrature, interpolating the density at the requested threshold to
+        avoid losing precision in small kill probabilities.
+        """
+        if damage <= self.support[0]:
+            return 1.0
+        if damage >= self.support[-1]:
+            return 0.0
+        index = int(np.searchsorted(self.support, damage, side="right"))
+        area = float(np.trapezoid(self.density[index:], self.support[index:]))
+        boundary_density = float(np.interp(damage, self.support, self.density))
+        area += (
+            float(self.support[index] - damage)
+            * (boundary_density + float(self.density[index]))
+            / 2
+        )
+        return min(max(area, 0.0), 1.0)
+
     def pdf_moments(self) -> tuple[float, float, float]:
-        """Integrate the PDF's mean, variance and skewness for diagnostics."""
+        """Integrate the PDF's mean, variance and skewness for diagnostics.
+
+        Returns
+        -------
+        tuple[float, float, float]
+            Mean, variance and Pearson skewness integrated over the sampled PDF.
+        """
         mean = float(np.trapezoid(self.support * self.density, self.support))
         centered = self.support - mean
         variance = float(np.trapezoid(centered**2 * self.density, self.support))
@@ -119,6 +175,7 @@ def deconvolve_clipped_distribution(
     clipping: PartyDamageDistribution | None,
     *,
     removed_limit_break_damage: float = 0,
+    emit_diagnostic: Callable[..., None] | None = None,
 ) -> PartyDamageDistribution:
     """Estimate the retained damage PDF by regularized Fourier deconvolution.
 
@@ -131,6 +188,9 @@ def deconvolve_clipped_distribution(
         None represents an interval with no removed player actions.
     removed_limit_break_damage
         Fixed LB damage after the shortened fight's cutoff.
+    emit_diagnostic
+        Optional structured logger accepting the event name, log level and
+        scalar mass correction metrics.
 
     Returns
     -------
@@ -191,7 +251,7 @@ def deconvolve_clipped_distribution(
     )
     power = np.abs(clipping_spectrum) ** 2
     spectrum = (
-        full_spectrum * clipping_spectrum.conj() / (power + _FOURIER_REGULARIZATION)
+        full_spectrum * clipping_spectrum.conj() / (power + FOURIER_REGULARIZATION)
     )
     raw = cast(FloatArray, cast(object, irfft(spectrum, n=fft_length, workers=1)))
     if not np.isfinite(raw).all():
@@ -201,19 +261,33 @@ def deconvolve_clipped_distribution(
     negative_mass = -float(np.sum(retained, where=retained < 0))
     outside_mass = float(np.abs(raw[size:]).sum())
     corrected_mass = negative_mass + outside_mass
+    level = INFO
+    if corrected_mass > _MASS_ERROR_THRESHOLD:
+        level = ERROR
+    elif corrected_mass > _MASS_WARNING_THRESHOLD:
+        level = WARNING
+    if emit_diagnostic is not None:
+        emit_diagnostic(
+            "fourier_mass_correction",
+            level,
+            negative_mass=negative_mass,
+            outside_mass=outside_mass,
+            corrected_mass=corrected_mass,
+        )
+    else:
+        logger.log(
+            DEBUG if level == INFO else level,
+            "Fourier deconvolution mass correction=%g (negative mass=%g, outside mass=%g)",
+            corrected_mass,
+            negative_mass,
+            outside_mass,
+        )
     if corrected_mass > _MASS_ERROR_THRESHOLD:
         raise ValueError(
             f"Fourier deconvolution mass correction {corrected_mass:g} exceeds "
             f"the error threshold {_MASS_ERROR_THRESHOLD:g} "
             f"(negative mass={negative_mass:g}, outside mass={outside_mass:g})."
         )
-    log = logger.warning if corrected_mass > _MASS_WARNING_THRESHOLD else logger.debug
-    log(
-        "Fourier deconvolution mass correction=%g (negative mass=%g, outside mass=%g)",
-        corrected_mass,
-        negative_mass,
-        outside_mass,
-    )
     density = np.maximum(retained, 0.0)
     origin = float(full.support[0] - clipping.support[0] - removed_limit_break_damage)
     support = origin + step * np.arange(size, dtype=np.float64)

@@ -154,7 +154,20 @@ def quick_build_input(
     encounter: Encounter | None = None,
     builds: Mapping[int, Mapping[Stats, int]] | None = None,
 ) -> dmc.Box:
-    """Create the editable gearset grid and render builds for a loaded encounter."""
+    """Create the editable gearset grid and render builds for a loaded encounter.
+
+    Parameters
+    ----------
+    encounter
+        Loaded encounter containing the party roster, if available.
+    builds
+        Optional prefilled stats keyed by player ID and stat enum.
+
+    Returns
+    -------
+    dmc.Box
+        Quick-build input, player build forms and analysis progress components.
+    """
     return dmc.Box(
         dmc.Stack(
             [
@@ -281,9 +294,11 @@ def quick_build_input(
                                 justify="space-between",
                                 align="center",
                             ),
-                            dcc.Store(id="party-preview-jobs"),
+                            dcc.Store(id="party-run"),
                             dcc.Interval(
-                                id="party-preview-timer", interval=2000, max_intervals=0
+                                id="party-progress-timer",
+                                interval=1000,
+                                max_intervals=0,
                             ),
                             dmc.Box(
                                 party_build_accordion(encounter, builds)

@@ -1,8 +1,10 @@
 """Resolve whole-fight kill-time windows from completed player rotations."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from math import isclose, isfinite
+from time import perf_counter
 
 from crit_app_v2.fflogs_encounters.limit_break import (
     LimitBreakHit,
@@ -12,6 +14,7 @@ from crit_app_v2.party_analysis.calculation_settings import (
     PartyCalculationSettings,
     party_calculation_settings,
 )
+from crit_app_v2.party_analysis.diagnostics import PartyDiagnostics
 from crit_app_v2.party_analysis.dps_distribution import (
     PartyDamageDistribution,
     calculate_party_distribution,
@@ -67,6 +70,8 @@ def iter_kill_time_distributions(
     limit_break_hits: tuple[LimitBreakHit, ...],
     *,
     settings: PartyCalculationSettings | None = None,
+    on_clip_started: Callable[[float], None] | None = None,
+    diagnostics: PartyDiagnostics | None = None,
 ) -> Iterator[tuple[float, PartyDamageDistribution]]:
     """Calculate shortened party damage PDFs from existing full rotations.
 
@@ -83,12 +88,24 @@ def iter_kill_time_distributions(
     settings
         Same sampling settings used for the full player calculations. Defaults
         to the shared party settings for the encounter level.
+    on_clip_started
+        Optional notification before each shortened rotation calculation.
+    diagnostics
+        Optional structured logger for clipping stage timings and Fourier mass
+        corrections.
 
     Yields
     ------
     tuple[float, PartyDamageDistribution]
         Seconds shortened and the corresponding total-damage PDF, one cutoff
         at a time. Phase analyses and wipes yield nothing.
+
+    Raises
+    ------
+    ValueError
+        If the fight timing, sampling grid or deconvolution is invalid.
+    RuntimeError
+        If a player's clipped rotation or damage PDF cannot be calculated.
     """
     window = resolve_kill_time_window(party, list(rotations.values()))
     if window is None:
@@ -105,34 +122,57 @@ def iter_kill_time_distributions(
         raise ValueError("Full party distribution must use the clipping sampling grid.")
     prepared_players = party.player_analyses()
     full_lb = total_limit_break_damage(limit_break_hits)
+    earliest_action = min(rotation.fight_start_time for rotation in rotations.values())
     for seconds in KILL_TIME_CLIPS_SECONDS:
         cutoff = window.cutoff_timestamp_ms(seconds)
-        if any(cutoff <= rotation.fight_start_time for rotation in rotations.values()):
+        if cutoff <= earliest_action:
             continue
+        if on_clip_started is not None:
+            on_clip_started(seconds)
+        started = perf_counter()
         clippings: list[JobAnalysisResult] = []
         for prepared in prepared_players:
-            rotation = rotations[prepared.player_input.player.player_id]
-            tail = rotation.make_rotation_df(
-                rotation.actions_df, t_end_clip=seconds, return_clipped=True
-            )
-            if tail is None or tail.empty:
-                continue
-            result = rotation_analysis(
-                prepared,
-                tail,
-                **settings,
-                compute_mgf=False,
-            )
-            prepare_rotation_result(result)
+            player_id = prepared.player_input.player.player_id
+            rotation = rotations[player_id]
+            try:
+                tail = rotation.make_rotation_df(
+                    rotation.actions_df, t_end_clip=seconds, return_clipped=True
+                )
+                if tail is None or tail.empty:
+                    continue
+                result = rotation_analysis(
+                    prepared,
+                    tail,
+                    **settings,
+                    compute_mgf=False,
+                )
+                _ = prepare_rotation_result(result)
+            except Exception as error:
+                raise RuntimeError(
+                    f"Unable to calculate {seconds:g}s clipping for player {player_id}."
+                ) from error
             clippings.append(result)
+        calculated = perf_counter()
         clipping = calculate_party_distribution(clippings) if clippings else None
         clippings.clear()
         removed_lb = full_lb - total_limit_break_damage(
             limit_break_hits, cutoff_timestamp_ms=cutoff
         )
-        yield (
-            seconds,
-            deconvolve_clipped_distribution(
-                full, clipping, removed_limit_break_damage=removed_lb
-            ),
+        convolved = perf_counter()
+        distribution = deconvolve_clipped_distribution(
+            full,
+            clipping,
+            removed_limit_break_damage=removed_lb,
+            emit_diagnostic=partial(diagnostics.emit, seconds_shortened=seconds)
+            if diagnostics is not None
+            else None,
         )
+        if diagnostics is not None:
+            diagnostics.emit(
+                "kill_time_stages",
+                seconds_shortened=seconds,
+                clipping_seconds=calculated - started,
+                tail_convolution_seconds=convolved - calculated,
+                deconvolution_seconds=perf_counter() - convolved,
+            )
+        yield seconds, distribution

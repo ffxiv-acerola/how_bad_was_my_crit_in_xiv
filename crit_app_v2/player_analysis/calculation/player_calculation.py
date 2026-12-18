@@ -17,10 +17,24 @@ from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysi
 
 @dataclass(frozen=True)
 class PlayerCalculation:
-    """A player rotation and its unreduced calculation for later use or saving."""
+    """A player rotation and its unreduced calculation for later use or saving.
+
+    Attributes
+    ----------
+    rotation
+        Player rotation table and filtered observed action data.
+    job_result
+        Full-resolution analyzer result with trimmed distribution tails.
+    rotation_points_before_trim
+        Number of points on the original rotation PDF grid.
+    discarded_probability_mass
+        Fraction of positive discrete mass removed by rotation tail trimming.
+    """
 
     rotation: RotationTableResult
     job_result: JobAnalysisResult
+    rotation_points_before_trim: int = 0
+    discarded_probability_mass: float = 0.0
 
 
 def calculate_player_analysis(
@@ -46,6 +60,7 @@ def calculate_player_analysis(
     rotation_delta, rotation_step, action_delta
         Optional discretization and sampling overrides for the rotation analyzer.
         Omitted values use the encounter level's player calculation settings.
+
     Returns
     -------
     PlayerCalculation
@@ -63,6 +78,7 @@ def calculate_player_analysis(
         rotation_step=rotation_step,
         action_delta=action_delta,
     )
-    prepare_rotation_result(job_result)
+    original_points = len(job_result.rotation_dps_support)
+    discarded_mass = prepare_rotation_result(job_result)
     trim_action_distributions(job_result)
-    return PlayerCalculation(rotation=rotation, job_result=job_result)
+    return PlayerCalculation(rotation, job_result, original_points, discarded_mass)

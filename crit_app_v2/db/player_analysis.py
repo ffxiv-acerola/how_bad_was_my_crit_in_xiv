@@ -512,6 +512,26 @@ def unflag_report_recompute(analysis_id: str) -> None:
         )
 
 
+def flag_player_recompute(analysis_id: str) -> None:
+    """Keep both blobs marked stale until a complete replacement is published.
+
+    Parameters
+    ----------
+    analysis_id
+        ID of the existing player analysis being rebuilt.
+
+    Raises
+    ------
+    sqlite3.Error
+        If the rotation and distribution recomputation flags cannot be updated.
+    """
+    with get_connection() as con:
+        _ = con.execute(
+            "UPDATE report SET redo_rotation_flag = 1, redo_dps_pdf_flag = 1 WHERE analysis_id = ?",
+            (analysis_id,),
+        )
+
+
 def unflag_redo_rotation(analysis_id: str) -> None:
     """
     Set the redo rotation flag to 0 for a given analysis ID.

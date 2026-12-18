@@ -38,6 +38,7 @@ from crit_app_v2.party_analysis.preparation import (
     prepare_party_analysis,
 )
 from crit_app_v2.party_analysis.prior_analyses import find_prior_party_analyses
+from crit_app_v2.party_analysis.runs import get_party_run, start_party_run
 from crit_app_v2.ui.build_errors import build_error_message
 from crit_app_v2.ui.fflogs_encounter import (
     encounter_title,
@@ -359,22 +360,41 @@ def validate_party_stats(values, ids, encounter_data):
     Output("party-progress-bar", "value"),
     Output("party-progress-status", "children"),
     Output("party-analyze-button", "disabled"),
-    Output("party-preview-timer", "disabled"),
-    Input("party-preview-jobs", "data"),
-    Input("party-preview-timer", "n_intervals"),
+    Output("party-progress-timer", "disabled"),
+    Input("party-run", "data"),
+    Input("party-progress-timer", "n_intervals"),
     Input("party-loaded-encounter", "data"),
 )
-def show_party_progress(preview, ticks, encounter):
-    """Show one active player at a time, including when jobs repeat."""
-    if not preview or preview["encounter"] != encounter:
+def show_party_progress(run_data, ticks, encounter):
+    """Show one active player at a time, including when jobs repeat.
+
+    Parameters
+    ----------
+    run_data
+        Browser store containing the run ID, encounter and player icon data.
+    ticks
+        Interval tick count used to trigger a progress refresh.
+    encounter
+        Currently loaded browser encounter used to identify the displayed run.
+
+    Returns
+    -------
+    tuple
+        Progress visibility, player icons, percentage, status message, Analyze
+        button disabled state and polling disabled state, in callback order.
+    """
+    if not run_data or run_data["encounter"] != encounter:
         return {"display": "none"}, [], 0, "", False, True
 
-    jobs = preview["jobs"]
-    completed = min(ticks or 0, len(jobs))
-    active = completed < len(jobs)
+    jobs = run_data["jobs"]
+    run = get_party_run(run_data["run_id"])
+    if run is None:
+        return {}, [], 0, "Analysis run is unavailable. Please try again.", False, True
+    active = not run.done
+    completed = len(jobs) if run.outcome is not None else run.completed
     icons = []
-    for index, (glyph, job, player) in enumerate(jobs):
-        current = active and index == completed
+    for index, (glyph, job, player, player_id) in enumerate(jobs):
+        current = active and player_id == run.active_player_id
         icons.append(
             dmc.Tooltip(
                 dmc.Text(
@@ -394,18 +414,22 @@ def show_party_progress(preview, ticks, encounter):
         )
 
     if active:
-        _, job, player = jobs[completed]
-        status = f"Preview {completed + 1} of {len(jobs)} · {job} · {player}"
+        status = run.status
+    elif run.outcome is not None:
+        outcome = run.outcome
+        status = f"Analysis {'loaded' if outcome.reused else 'complete'} ({outcome.percentile:.1%} party percentile). ID: {outcome.analysis_id}"
+    elif run.fflogs_error is not None:
+        status = fflogs_error_message(run.fflogs_error)
     else:
-        status = "Progress preview complete."
+        status = f"Party analysis failed. Check the server log and try again. Run: {run_data['run_id']}"
     return {}, icons, 100 * completed / len(jobs), status, active, not active
 
 
 @callback(
     Output("party-analysis-feedback", "children"),
-    Output("party-preview-jobs", "data"),
-    Output("party-preview-timer", "n_intervals"),
-    Output("party-preview-timer", "max_intervals"),
+    Output("party-run", "data"),
+    Output("party-progress-timer", "n_intervals"),
+    Output("party-progress-timer", "max_intervals"),
     Input("party-analyze-button", "n_clicks"),
     State("party-loaded-encounter", "data"),
     State("party-fflogs-url", "value"),
@@ -426,7 +450,30 @@ def analyze_party(
     status_ids,
     statuses,
 ):
-    """Prepare the party, check prior analyses, and start the progress preview."""
+    """Prepare the party, check prior results, and start a sequential analysis.
+
+    Parameters
+    ----------
+    n_clicks
+        Analyze button click count.
+    encounter
+        Browser encounter reference checked against the trusted server data.
+    fflogs_url
+        Currently submitted FFLogs report URL.
+    phase
+        Selected phase value, or zero for the entire fight.
+    stat_ids, stats
+        Pattern-matched stat input identifiers and corresponding entered values.
+    status_ids, statuses
+        Identifiers and readiness statuses for the rendered player builds.
+        Readiness statuses provide preliminary form feedback before validation.
+
+    Returns
+    -------
+    tuple
+        Submission feedback, progress store data, initial interval count and
+        maximum interval count, in callback order.
+    """
     unchanged = (no_update,) * 3
     if not n_clicks:
         return (no_update, *unchanged)
@@ -457,7 +504,7 @@ def analyze_party(
             *unchanged,
         )
     try:
-        _ = find_prior_party_analyses(prepared)
+        prior = find_prior_party_analyses(prepared)
     except sqlite3.Error:
         logger.exception("Unable to look up prior party analyses")
         return (
@@ -469,7 +516,9 @@ def analyze_party(
             JOB_SPECS[entry.player.job].icon_glyph,
             JOB_SPECS[entry.player.job].display_name,
             entry.player.player_name,
+            entry.player.player_id,
         )
         for entry in prepared.players
     ]
-    return "", {"encounter": encounter, "jobs": jobs}, 0, len(jobs)
+    run_id = start_party_run(prepared, prior)
+    return "", {"encounter": encounter, "jobs": jobs, "run_id": run_id}, 0, -1

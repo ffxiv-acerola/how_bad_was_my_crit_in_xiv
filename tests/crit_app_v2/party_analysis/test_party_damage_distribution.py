@@ -1,11 +1,15 @@
 """Tests for combining full player damage distributions."""
 
+import json
+import logging
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from crit_app_v2.party_analysis import dps_distribution
+from crit_app_v2.party_analysis.diagnostics import PartyDiagnostics
 from crit_app_v2.party_analysis.dps_distribution import calculate_party_distribution
 
 
@@ -158,19 +162,39 @@ def test_invalid_deconvolution_is_rejected(case, monkeypatch):
         "outside-error",
     ],
 )
-def test_deconvolution_mass_correction_tolerances(negative_mass, outside_mass, outcome, monkeypatch, caplog):
-    """Apply warning and error thresholds to the combined absolute correction."""
+@pytest.mark.parametrize("structured", [True, False], ids=["party-diagnostics", "standalone"])
+def test_deconvolution_mass_correction_tolerances(
+    negative_mass, outside_mass, outcome, monkeypatch, caplog, structured
+):
+    """Report mass corrections at the appropriate severity, even when rejected."""
     full = calculate_party_distribution([player([0, 1, 2, 3, 4], [0, 1, 2, 1, 0], variance=2)])
     clipping = calculate_party_distribution([player([0, 1, 2], [0, 1, 0])])
     raw = np.array([-negative_mass, 1 + negative_mass + outside_mass, 0, -outside_mass, 0])
     monkeypatch.setattr(dps_distribution, "irfft", lambda *args, **kwargs: raw)
 
-    if outcome == "error":
-        with pytest.raises(ValueError, match="mass correction.*error threshold"):
-            dps_distribution.deconvolve_clipped_distribution(full, clipping)
-    else:
-        with caplog.at_level("WARNING", logger=dps_distribution.__name__):
-            result = dps_distribution.deconvolve_clipped_distribution(full, clipping)
-        assert bool(caplog.records) is (outcome == "warn")
-        assert np.trapezoid(result.density, result.support) == pytest.approx(1)
-        assert np.all(result.density >= 0)
+    diagnostics = PartyDiagnostics("party", "run", "report", 1, 2, 0) if structured else None
+    emit_diagnostic = partial(diagnostics.emit, seconds_shortened=2.5) if diagnostics is not None else None
+    logger_name = "crit_app_v2.party_analysis.diagnostics" if structured else dps_distribution.__name__
+    with caplog.at_level(logging.DEBUG, logger=logger_name):
+        if outcome == "error":
+            with pytest.raises(ValueError, match="mass correction.*error threshold"):
+                dps_distribution.deconvolve_clipped_distribution(full, clipping, emit_diagnostic=emit_diagnostic)
+        else:
+            result = dps_distribution.deconvolve_clipped_distribution(full, clipping, emit_diagnostic=emit_diagnostic)
+            assert np.trapezoid(result.density, result.support) == pytest.approx(1)
+            assert np.all(result.density >= 0)
+    records = [record for record in caplog.records if record.name == logger_name]
+    assert len(records) == 1
+    expected_level = {
+        "accept": logging.INFO if structured else logging.DEBUG,
+        "warn": logging.WARNING,
+        "error": logging.ERROR,
+    }[outcome]
+    assert records[0].levelno == expected_level
+    if structured:
+        event = json.loads(records[0].message)
+        assert event["stage"] == "fourier_mass_correction"
+        assert event["run_id"] == "run" and event["seconds_shortened"] == 2.5
+        assert event["negative_mass"] == pytest.approx(negative_mass)
+        assert event["outside_mass"] == pytest.approx(outside_mass)
+        assert event["corrected_mass"] == pytest.approx(negative_mass + outside_mass)

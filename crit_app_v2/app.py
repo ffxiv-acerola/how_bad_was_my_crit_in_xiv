@@ -1,5 +1,6 @@
 """Application entry point for the next-generation DMC interface."""
 
+import logging
 from pathlib import Path
 from typing import cast
 
@@ -16,6 +17,9 @@ from crit_app_v2.ui.metas import (
     analysis_page_canonical_url,
     application_meta_tags,
 )
+
+logging.basicConfig(level=logging.INFO)
+logging.getLogger("crit_app_v2.party_analysis.diagnostics").setLevel(logging.INFO)
 
 dash._dash_renderer._set_react_version(REACT_VERSION)
 
