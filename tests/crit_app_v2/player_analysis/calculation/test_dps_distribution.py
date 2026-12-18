@@ -13,6 +13,7 @@ from crit_app_v2.player_analysis.calculation.dps_distribution import (
     _reduce_distribution,
     _validated_array,
     get_dps_percentile,
+    trim_distribution,
 )
 
 
@@ -64,7 +65,7 @@ def test_rotation_arrays_reject_non_finite_values(field: str, value: np.ndarray)
     job = _job_result(size=3)
     setattr(job, field, value)
 
-    with pytest.raises(ValidationError, match="finite"):
+    with pytest.raises(ValueError, match="finite"):
         PlayerDpsDistribution.from_job_analysis(job, 100.0)
 
 
@@ -82,7 +83,7 @@ def test_distribution_rejects_mismatched_array_lengths() -> None:
     job = _job_result(size=3)
     job.rotation_dps_distribution = np.array([0.1, 0.2])
 
-    with pytest.raises(ValidationError, match="equal lengths"):
+    with pytest.raises(ValueError, match="equal lengths"):
         PlayerDpsDistribution.from_job_analysis(job, 100.0)
 
 
@@ -145,18 +146,20 @@ def test_reduction_requires_strictly_increasing_support(support) -> None:
         _reduce_distribution(np.array([0.1, 0.2, 0.3]), support, 2)
 
 
-def test_reduction_truncates_relative_tails_and_normalizes() -> None:
-    """Keep the 1e-6 relative-density span and normalize its sampled area."""
+def test_trimming_preserves_grid_and_normalizes() -> None:
+    """Trim the 1e-8 relative-density tails without reducing the grid."""
     support = np.linspace(-8.0, 8.0, 1601)
     density = np.exp(-(support**2) / 2.0)
 
-    reduced_density, reduced_support = _reduce_distribution(density, support, 3)
+    reduced_density, reduced_support = trim_distribution(density, support)
 
-    assert len(reduced_density) == len(reduced_support) == 3
+    assert len(reduced_density) == len(reduced_support) > 3
+    assert not np.shares_memory(reduced_support, support)
+    assert np.allclose(np.diff(reduced_support), np.diff(support)[0])
     assert reduced_support[0] > support[0]
     assert reduced_support[-1] < support[-1]
     endpoint_density = np.interp(reduced_support[[0, -1]], support, density)
-    assert np.all(endpoint_density >= density.max() * 1e-6)
+    assert np.all(endpoint_density >= density.max() * 1e-8)
     assert np.trapezoid(reduced_density, reduced_support) == pytest.approx(1.0)
 
 
@@ -183,10 +186,9 @@ def test_reduction_rejects_distribution_without_positive_mass() -> None:
 @pytest.mark.parametrize(
     ("density", "size", "message"),
     [
-        (np.array([0.0, 1.0, 0.0]), 500, "at least two support values"),
         (np.array([1.0, 1.0]), 1, "size must be at least two"),
     ],
-    ids=["cutoff-single-point", "output-size-too-small"],
+    ids=["output-size-too-small"],
 )
 def test_reduction_rejects_unrepresentable_distribution(density: np.ndarray, size: int, message: str) -> None:
     """Reject cutoff results and output sizes that cannot represent a PDF."""
@@ -199,3 +201,42 @@ def test_validated_array_rejects_wrong_shapes(value) -> None:
     """Reject arrays that are not one-dimensional with at least two values."""
     with pytest.raises(ValueError):
         _validated_array(value)
+
+
+def test_trimming_rejects_single_retained_point() -> None:
+    """Reject an isolated peak that cannot define a sampled density."""
+    with pytest.raises(ValueError, match="at least two support values"):
+        trim_distribution(np.array([0.0, 1.0, 0.0]), np.arange(3.0))
+
+
+def test_reduction_keeps_previously_trimmed_endpoints() -> None:
+    """Reduce sampling without applying another relative-density cutoff."""
+    support = np.arange(5.0)
+    density = np.array([1e-9, 0.2, 1.0, 0.2, 1e-9])
+    _, reduced_support = _reduce_distribution(density, support, 3)
+    np.testing.assert_array_equal(reduced_support, [0.0, 2.0, 4.0])
+
+
+def test_trimming_preserves_one_hit_mixture_with_nonzero_endpoints() -> None:
+    """Preserve the support of a one-hit normal/crit/direct/crit-direct mixture."""
+    support = np.arange(90.0, 231.0)
+    # Each outcome contributes its multinomial probability to a uniform roll
+    # range. The gaps and unequal endpoint densities are intentional.
+    outcomes = (
+        (90, 110, 0.55),
+        (135, 165, 0.25),
+        (112, 138, 0.15),
+        (188, 230, 0.05),
+    )
+    density = np.zeros_like(support)
+    for lower, upper, probability in outcomes:
+        mask = (support >= lower) & (support <= upper)
+        density[mask] += probability / (upper - lower)
+
+    trimmed_density, trimmed_support = trim_distribution(density, support)
+
+    np.testing.assert_array_equal(trimmed_support, support)
+    assert trimmed_density[0] > 0
+    assert trimmed_density[-1] > 0
+    np.testing.assert_allclose(trimmed_density, density / np.trapezoid(density, support))
+    assert np.trapezoid(trimmed_density, trimmed_support) == pytest.approx(1.0)

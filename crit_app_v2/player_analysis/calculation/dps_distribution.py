@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     )
 
 FloatArray = npt.NDArray[np.float64]
-_DENSITY_RELATIVE_CUTOFF = 1e-6
+_DENSITY_RELATIVE_CUTOFF = 1e-8
 
 
 def _validated_array(value: object) -> FloatArray:
@@ -28,46 +28,67 @@ def _validated_array(value: object) -> FloatArray:
     return array
 
 
-def _reduce_distribution(
-    distribution: FloatArray, support: FloatArray, size: int
+def trim_distribution(
+    distribution: FloatArray, support: FloatArray
 ) -> tuple[FloatArray, FloatArray]:
-    """Trim negligible tails and normalize a compact, evenly spaced PDF."""
+    """Trim low-density outer tails while preserving the original support grid."""
+    distribution = _validated_array(distribution)
+    support = _validated_array(support)
     if len(distribution) != len(support):
         raise ValueError("Distribution and support arrays must have equal lengths.")
     if np.any(np.diff(support) <= 0):
         raise ValueError("Distribution support must be strictly increasing.")
-
-    nonnegative_distribution = np.maximum(distribution, 0.0)
-    peak = cast(float, nonnegative_distribution.max())
+    density = np.maximum(distribution, 0.0)
+    peak = float(density.max())
     if peak <= 0:
         raise ValueError("Distribution must have positive probability density.")
-
-    above_cutoff = np.flatnonzero(
-        nonnegative_distribution >= peak * _DENSITY_RELATIVE_CUTOFF
-    )
-    if len(above_cutoff) < 2:
+    indices = np.flatnonzero(density >= peak * _DENSITY_RELATIVE_CUTOFF)
+    if len(indices) < 2:
         raise ValueError("Distribution cutoff must retain at least two support values.")
-    start = int(cast(int, above_cutoff[0]))
-    stop = int(cast(int, above_cutoff[-1])) + 1
-    truncated_support = support[start:stop]
-    truncated_distribution = nonnegative_distribution[start:stop]
-
-    if size < 2:
-        raise ValueError("Reduced distribution size must be at least two.")
-    point_count = min(size, len(truncated_support))
-    reduced_support = np.linspace(
-        cast(float, truncated_support[0]),
-        cast(float, truncated_support[-1]),
-        num=point_count,
-    )
-    reduced_distribution = np.interp(
-        reduced_support, truncated_support, truncated_distribution
-    )
-    area = float(np.trapezoid(reduced_distribution, reduced_support))
+    start, stop = int(indices[0]), int(indices[-1]) + 1
+    trimmed_support = support[start:stop].copy()
+    trimmed_density = density[start:stop].copy()
+    area = float(np.trapezoid(trimmed_density, trimmed_support))
     if not np.isfinite(area) or area <= 0:
         raise ValueError("Distribution must have positive finite probability mass.")
-    reduced_distribution /= area
-    return reduced_distribution, reduced_support
+    trimmed_density /= area
+    return trimmed_density, trimmed_support
+
+
+def _reduce_distribution(
+    distribution: FloatArray, support: FloatArray, size: int
+) -> tuple[FloatArray, FloatArray]:
+    """Resample a validated PDF for display and normalize the result."""
+    distribution = _validated_array(distribution)
+    support = _validated_array(support)
+    if len(distribution) != len(support):
+        raise ValueError("Distribution and support arrays must have equal lengths.")
+    if np.any(np.diff(support) <= 0):
+        raise ValueError("Distribution support must be strictly increasing.")
+    if size < 2:
+        raise ValueError("Reduced distribution size must be at least two.")
+    density = np.maximum(distribution, 0.0)
+    if density.max() <= 0:
+        raise ValueError("Distribution must have positive probability density.")
+    reduced_support = np.linspace(support[0], support[-1], num=min(size, len(support)))
+    reduced_density = np.interp(reduced_support, support, density)
+    area = float(np.trapezoid(reduced_density, reduced_support))
+    if not np.isfinite(area) or area <= 0:
+        raise ValueError("Distribution must have positive finite probability mass.")
+    return reduced_density / area, reduced_support
+
+
+def trim_job_analysis(result: "JobAnalysisResult") -> None:
+    """Replace the result's rotation and action arrays with trimmed copies."""
+    result.rotation_dps_distribution, result.rotation_dps_support = trim_distribution(
+        result.rotation_dps_distribution, result.rotation_dps_support
+    )
+    for action in result.unique_actions_distribution.values():
+        values = action
+        values["dps_distribution"], values["support"] = trim_distribution(
+            _validated_array(values["dps_distribution"]),
+            _validated_array(values["support"]),
+        )
 
 
 class ActionDistributionInput(Protocol):
@@ -75,6 +96,9 @@ class ActionDistributionInput(Protocol):
 
     def __getitem__(self, key: str) -> object:
         """Return a raw support or density array by name."""
+
+    def __setitem__(self, key: str, value: object) -> None:
+        """Replace a raw support or density array."""
 
 
 class JobAnalysisResult(Protocol):
@@ -105,13 +129,17 @@ class ActionDistribution(BaseModel):
         return _validated_array(value)
 
     @model_validator(mode="after")
-    def reduce_arrays(self) -> "ActionDistribution":
-        """Validate paired arrays and retain only their compact representation."""
-        distribution, support = _reduce_distribution(
-            self.dps_distribution, self.support, self._array_size
-        )
-        self.dps_distribution = distribution
-        self.support = support
+    def validate_distribution(self) -> "ActionDistribution":
+        """Validate and normalize paired action distribution arrays."""
+        if len(self.dps_distribution) != len(self.support):
+            raise ValueError("Distribution and support arrays must have equal lengths.")
+        if np.any(np.diff(self.support) <= 0):
+            raise ValueError("Distribution support must be strictly increasing.")
+        density = np.maximum(self.dps_distribution, 0.0)
+        area = float(np.trapezoid(density, self.support))
+        if not np.isfinite(area) or area <= 0:
+            raise ValueError("Distribution must have positive finite probability mass.")
+        self.dps_distribution = density / area
         return self
 
 
@@ -141,15 +169,17 @@ class PlayerDpsDistribution(BaseModel):
         return _validated_array(value)
 
     @model_validator(mode="after")
-    def reduce_rotation_arrays(self) -> "PlayerDpsDistribution":
-        """Validate paired rotation arrays and retain their compact representation."""
-        distribution, support = _reduce_distribution(
-            self.rotation_dps_distribution,
-            self.rotation_dps_support,
-            self._rotation_array_size,
-        )
-        self.rotation_dps_distribution = distribution
-        self.rotation_dps_support = support
+    def validate_rotation_distribution(self) -> "PlayerDpsDistribution":
+        """Validate and normalize paired rotation distribution arrays."""
+        if len(self.rotation_dps_distribution) != len(self.rotation_dps_support):
+            raise ValueError("Distribution and support arrays must have equal lengths.")
+        if np.any(np.diff(self.rotation_dps_support) <= 0):
+            raise ValueError("Distribution support must be strictly increasing.")
+        density = np.maximum(self.rotation_dps_distribution, 0.0)
+        area = float(np.trapezoid(density, self.rotation_dps_support))
+        if not np.isfinite(area) or area <= 0:
+            raise ValueError("Distribution must have positive finite probability mass.")
+        self.rotation_dps_distribution = density / area
         return self
 
     @classmethod
@@ -178,10 +208,19 @@ class PlayerDpsDistribution(BaseModel):
         result = cast(JobAnalysisResult, job_analysis)
         action_distributions: dict[str, ActionDistribution] = {}
         for action, values in result.unique_actions_distribution.items():
-            action_distributions[action] = ActionDistribution(
-                support=_validated_array(values["support"]),
-                dps_distribution=_validated_array(values["dps_distribution"]),
+            density, support = _reduce_distribution(
+                _validated_array(values["dps_distribution"]),
+                _validated_array(values["support"]),
+                ActionDistribution._array_size,
             )
+            action_distributions[action] = ActionDistribution(
+                support=support, dps_distribution=density
+            )
+        density, support = _reduce_distribution(
+            result.rotation_dps_distribution,
+            result.rotation_dps_support,
+            cls._rotation_array_size,
+        )
         return cls(
             active_dps_t=active_dps_time,
             analysis_t=result.t,
@@ -189,8 +228,8 @@ class PlayerDpsDistribution(BaseModel):
             rotation_variance=result.rotation_variance,
             rotation_std=result.rotation_std,
             rotation_skewness=result.rotation_skewness,
-            rotation_dps_distribution=result.rotation_dps_distribution,
-            rotation_dps_support=result.rotation_dps_support,
+            rotation_dps_distribution=density,
+            rotation_dps_support=support,
             unique_actions_distribution=action_distributions,
         )
 

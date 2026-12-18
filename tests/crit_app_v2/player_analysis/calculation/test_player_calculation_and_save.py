@@ -62,3 +62,31 @@ def test_player_calculation_keeps_full_resolution_until_save(
             save_player_analysis.save_player_distribution("test-id", result)
         with pytest.raises(FileNotFoundError):
             analysis_blobs.load_distribution_blob("test-id", tmp_path)
+
+
+@pytest.mark.parametrize("retain_action_moments", [False, True], ids=["normal", "snapshot"])
+def test_calculation_trims_tails_without_reducing_sampling(make_prepared, monkeypatch, retain_action_moments):
+    """Trim rotation and action tails, preserving raw arrays for development snapshots."""
+    prepared = make_prepared(Role.TANK, Job.WARRIOR)
+    support = np.linspace(-10, 10, 2001)
+    density = np.exp(-(support**2) / 2)
+    result = SimpleNamespace(
+        rotation_dps_support=support,
+        rotation_dps_distribution=density,
+        unique_actions_distribution={"action": {"support": support, "dps_distribution": density}},
+    )
+    monkeypatch.setattr(player_calculation, "rotation_analysis", lambda *args, **kwargs: result)
+    rotation = SimpleNamespace(rotation_df=pd.DataFrame(), fight_dps_time=100)
+    actual = player_calculation.calculate_player_analysis(
+        prepared, rotation=rotation, retain_action_moments=retain_action_moments
+    ).job_result
+    action = actual.unique_actions_distribution["action"]
+    if retain_action_moments:
+        assert actual.rotation_dps_support is support
+        assert action["support"] is support
+    else:
+        assert 500 < len(actual.rotation_dps_support) < len(support)
+        assert not np.shares_memory(actual.rotation_dps_support, support)
+        assert not np.shares_memory(action["support"], support)
+        assert np.trapezoid(actual.rotation_dps_distribution, actual.rotation_dps_support) == pytest.approx(1.0)
+        assert np.trapezoid(action["dps_distribution"], action["support"]) == pytest.approx(1.0)
