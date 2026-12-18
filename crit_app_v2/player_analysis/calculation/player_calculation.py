@@ -4,15 +4,14 @@ from dataclasses import dataclass
 
 from crit_app_v2.player_analysis.calculation.dps_distribution import (
     JobAnalysisResult,
-    trim_job_analysis,
-    validate_rotation_result,
+    prepare_rotation_result,
+    trim_action_distributions,
 )
 from crit_app_v2.player_analysis.calculation.rotation_analysis import rotation_analysis
 from crit_app_v2.player_analysis.calculation.rotation_table import (
     RotationTableResult,
     build_rotation_table,
 )
-from crit_app_v2.player_analysis.preparation.helpers import DISCRETIZATION_LEVEL_MAP
 from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 
 
@@ -29,8 +28,8 @@ def calculate_player_analysis(
     *,
     rotation: RotationTableResult | None = None,
     analysis_time: float | None = None,
-    rotation_delta: int = 100,
-    rotation_step: float = 0.5,
+    rotation_delta: int | None = None,
+    rotation_step: float | None = None,
     action_delta: int | None = None,
     retain_action_moments: bool = False,
 ) -> PlayerCalculation:
@@ -46,8 +45,8 @@ def calculate_player_analysis(
         Normalization duration in seconds. Defaults to the rotation's active
         DPS time. Set to 1 for a distribution in total damage.
     rotation_delta, rotation_step, action_delta
-        Discretization and sampling settings passed to the rotation analyzer.
-        Action discretization defaults to the encounter level's player setting.
+        Optional discretization and sampling overrides for the rotation analyzer.
+        Omitted values use the encounter level's player calculation settings.
     retain_action_moments
         Preserve per-action moments for development snapshots.
 
@@ -60,9 +59,6 @@ def calculate_player_analysis(
         rotation = build_rotation_table(prepared)
     if analysis_time is None:
         analysis_time = rotation.fight_dps_time
-    if action_delta is None:
-        action_delta = DISCRETIZATION_LEVEL_MAP[prepared.encounter_level]
-
     job_result = rotation_analysis(
         prepared,
         rotation.rotation_df,
@@ -72,7 +68,7 @@ def calculate_player_analysis(
         action_delta=action_delta,
         retain_action_moments=retain_action_moments,
     )
-    validate_rotation_result(job_result)
+    prepare_rotation_result(job_result, trim=not retain_action_moments)
     if not retain_action_moments:
-        trim_job_analysis(job_result)
+        trim_action_distributions(job_result)
     return PlayerCalculation(rotation=rotation, job_result=job_result)

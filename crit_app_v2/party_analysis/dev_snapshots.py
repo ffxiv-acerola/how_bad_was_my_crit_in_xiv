@@ -12,6 +12,7 @@ from threading import Lock
 from typing import cast
 
 from crit_app_v2.fflogs_encounters.limit_break import load_limit_break_hits
+from crit_app_v2.party_analysis.calculation_settings import party_calculation_settings
 from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
 from crit_app_v2.player_analysis.calculation.player_calculation import (
     PlayerCalculation,
@@ -21,24 +22,13 @@ from crit_app_v2.player_analysis.calculation.player_calculation import (
 _FORMAT_VERSION = 1
 
 
-def _settings(party: PreparedPartyAnalysis) -> dict[str, float]:
-    """Use the legacy party sampling grid in total-damage units."""
-    action_delta, rotation_delta = {90: (2, 10), 100: (5, 15)}[party.encounter_level]
-    return {
-        "analysis_time": 1,
-        "rotation_step": 20,
-        "rotation_delta": rotation_delta,
-        "action_delta": action_delta,
-    }
-
-
 def snapshot_path(party: PreparedPartyAnalysis, root: Path) -> Path:
     """Resolve the snapshot path from the unordered party's numerical inputs."""
     encounter = party.encounter
     players = sorted(party.players, key=lambda entry: entry.player.player_id)
     identity = {
         "version": _FORMAT_VERSION,
-        "settings": _settings(party),
+        "settings": party_calculation_settings(party.encounter_level),
         "players": [
             {
                 "id": entry.player.player_id,
@@ -89,7 +79,7 @@ def capture_party_snapshot(
     if (destination / "manifest.json").is_file():
         return destination, True
 
-    settings = _settings(party)
+    settings = party_calculation_settings(party.encounter_level)
     players = party.player_analyses()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".capture-", dir=destination.parent) as temporary:
@@ -103,10 +93,7 @@ def capture_party_snapshot(
         for index, prepared in enumerate(players, start=1):
             result = calculate_player_analysis(
                 prepared,
-                analysis_time=settings["analysis_time"],
-                rotation_step=settings["rotation_step"],
-                rotation_delta=int(settings["rotation_delta"]),
-                action_delta=int(settings["action_delta"]),
+                **settings,
                 retain_action_moments=True,
             )
             player_id = prepared.player_input.player.player_id

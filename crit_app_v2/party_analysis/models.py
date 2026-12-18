@@ -1,6 +1,7 @@
 """Validated inputs for party analysis."""
 
-from typing import ClassVar
+from collections.abc import Sequence
+from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -10,6 +11,13 @@ from crit_app_v2.player_analysis.preparation.models import (
     PreparedPlayerAnalysis,
     _validate_encounter_context,
 )
+
+
+class RotationTiming(Protocol):
+    """Shared fight metadata supplied by completed player rotations."""
+
+    fight_end_time: float
+    kill: bool
 
 
 class PreparedPartyAnalysis(BaseModel):
@@ -22,10 +30,16 @@ class PreparedPartyAnalysis(BaseModel):
     encounter_level: int = Field(gt=0)
     players: tuple[PlayerAnalysisInput, ...]
 
-    @property
-    def perform_kill_time_analysis(self) -> bool:
-        """Allow kill-time analysis only when analyzing the entire fight."""
-        return self.phase_id == 0
+    def perform_kill_time_analysis(self, rotations: Sequence[RotationTiming]) -> bool:
+        """Allow kill-time analysis for whole-fight kills using rotation metadata."""
+        if self.phase_id != 0:
+            return False
+        if not rotations:
+            raise ValueError("At least one player rotation is required.")
+        kill = rotations[0].kill
+        if any(rotation.kill != kill for rotation in rotations):
+            raise ValueError("Player rotations must agree on the kill outcome.")
+        return kill
 
     def player_analyses(self) -> tuple[PreparedPlayerAnalysis, ...]:
         """Build each player's analysis using this party's encounter context.

@@ -10,7 +10,7 @@ import pytest
 from crit_app_v2.db import analysis_blobs
 from crit_app_v2.game_data import Job, Role
 from crit_app_v2.player_analysis.calculation import player_calculation
-from crit_app_v2.player_analysis.calculation.dps_distribution import validate_rotation_result
+from crit_app_v2.player_analysis.calculation.dps_distribution import prepare_rotation_result
 from crit_app_v2.player_analysis.persistence import save as save_player_analysis
 
 
@@ -27,7 +27,8 @@ from crit_app_v2.player_analysis.persistence import save as save_player_analysis
     ],
     ids=["nonuniform", "zero-mass", "nan-density", "length", "moment", "variance", "std"],
 )
-def test_rotation_validation_rejects_invalid_results(changes, message):
+@pytest.mark.parametrize("trim", [True, False], ids=["trimmed", "raw-snapshot"])
+def test_rotation_validation_rejects_invalid_results(changes, message, trim):
     """Reject malformed analyzer output at the player calculation boundary."""
     fields = dict(
         rotation_dps_support=np.array([0, 1, 2]),
@@ -39,7 +40,7 @@ def test_rotation_validation_rejects_invalid_results(changes, message):
     )
     fields.update(changes)
     with pytest.raises(ValueError, match=message):
-        validate_rotation_result(SimpleNamespace(**fields))
+        prepare_rotation_result(SimpleNamespace(**fields), trim=trim)
 
 
 @pytest.mark.parametrize("analysis_time", [100.0, 1.0], ids=["active-dps", "total-damage"])

@@ -2,8 +2,6 @@
 
 from crit_app_v2.fflogs_encounters.models import Encounter
 
-DISCRETIZATION_LEVEL_MAP = {90: 4, 100: 10}
-
 
 def compute_party_bonus(encounter: Encounter) -> float:
     """Calculate the 1% party bonus for each distinct player role.

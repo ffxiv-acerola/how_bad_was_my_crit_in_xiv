@@ -83,3 +83,94 @@ def test_convolution_rejects_material_negative_mass(monkeypatch):
     monkeypatch.setattr(dps_distribution, "fftconvolve", lambda *args: np.array([-0.1, 1.0]))
     with pytest.raises(ValueError, match="unstable"):
         calculate_party_distribution([player([1, 2], [1, 1])])
+
+
+def test_fourier_deconvolution_recovers_asymmetric_retained_distribution():
+    """Recover a known non-symmetric convolution with irregular support origins and fixed LB."""
+    retained = player(np.arange(10.0, 16.0), [0, 1, 4, 2, 1, 0], mean=12.375, variance=0.734375, skewness=0.2)
+    tail = player(np.arange(3.0, 7.0), [0, 2, 1, 0], mean=4.333, variance=0.222, skewness=0.7)
+    direct = calculate_party_distribution([retained], limit_break_damage=7)
+    full = calculate_party_distribution([retained, tail], limit_break_damage=12)
+    clipping = calculate_party_distribution([tail])
+    recovered = dps_distribution.deconvolve_clipped_distribution(full, clipping, removed_limit_break_damage=5)
+    np.testing.assert_allclose(recovered.support, direct.support)
+    np.testing.assert_allclose(recovered.density, direct.density, atol=1e-7)
+    assert recovered.pdf_moments() == pytest.approx(direct.pdf_moments(), abs=1e-6)
+    assert (recovered.mean, recovered.variance, recovered.skewness) == pytest.approx(
+        (direct.mean, direct.variance, direct.skewness)
+    )
+
+
+def test_fourier_deconvolution_without_clipped_actions_shifts_only_lb():
+    """An empty clipping is an identity distribution with an optional fixed damage shift."""
+    full = calculate_party_distribution([player([10, 11, 12], [0, 1, 0])], limit_break_damage=8)
+    result = dps_distribution.deconvolve_clipped_distribution(full, None, removed_limit_break_damage=5)
+    np.testing.assert_array_equal(result.support, full.support - 5)
+    np.testing.assert_array_equal(result.density, full.density)
+    assert result.mean == full.mean - 5
+    assert result.variance == full.variance
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["grid", "size", "variance", "lb", "nonfinite", "zero-mass"],
+    ids=["grid", "size", "variance", "lb", "nonfinite", "zero-mass"],
+)
+def test_invalid_deconvolution_is_rejected(case, monkeypatch):
+    """Reject incompatible inputs or inversion results that cannot form a retained PDF."""
+    full = calculate_party_distribution([player([0, 1, 2, 3, 4], [0, 1, 2, 1, 0], variance=2)])
+    clipping = calculate_party_distribution([player([0, 1, 2], [0, 1, 0])])
+    lb = 0
+    if case == "grid":
+        clipping = calculate_party_distribution([player([0, 2, 4], [0, 1, 0])])
+    elif case == "size":
+        clipping = full
+    elif case == "variance":
+        clipping = calculate_party_distribution([player([0, 1, 2], [0, 1, 0], variance=3)])
+    elif case == "lb":
+        lb = -1
+    elif case == "nonfinite":
+        monkeypatch.setattr(dps_distribution, "irfft", lambda *args, **kwargs: np.full(5, np.nan))
+    else:
+        monkeypatch.setattr(dps_distribution, "irfft", lambda *args, **kwargs: np.zeros(5))
+    with pytest.raises(ValueError):
+        dps_distribution.deconvolve_clipped_distribution(full, clipping, removed_limit_break_damage=lb)
+
+
+@pytest.mark.parametrize(
+    ("negative_mass", "outside_mass", "outcome"),
+    [
+        (1e-7, 1e-7, "accept"),
+        (1e-6, 0.0, "accept"),
+        (6e-7, 6e-7, "warn"),
+        (0.0, 1e-3, "warn"),
+        (6e-4, 6e-4, "error"),
+        (2e-3, 0.0, "error"),
+        (0.0, 2e-3, "error"),
+    ],
+    ids=[
+        "small",
+        "warning-boundary",
+        "combined-warning",
+        "error-boundary",
+        "combined-error",
+        "negative-error",
+        "outside-error",
+    ],
+)
+def test_deconvolution_mass_correction_tolerances(negative_mass, outside_mass, outcome, monkeypatch, caplog):
+    """Apply warning and error thresholds to the combined absolute correction."""
+    full = calculate_party_distribution([player([0, 1, 2, 3, 4], [0, 1, 2, 1, 0], variance=2)])
+    clipping = calculate_party_distribution([player([0, 1, 2], [0, 1, 0])])
+    raw = np.array([-negative_mass, 1 + negative_mass + outside_mass, 0, -outside_mass, 0])
+    monkeypatch.setattr(dps_distribution, "irfft", lambda *args, **kwargs: raw)
+
+    if outcome == "error":
+        with pytest.raises(ValueError, match="mass correction.*error threshold"):
+            dps_distribution.deconvolve_clipped_distribution(full, clipping)
+    else:
+        with caplog.at_level("WARNING", logger=dps_distribution.__name__):
+            result = dps_distribution.deconvolve_clipped_distribution(full, clipping)
+        assert bool(caplog.records) is (outcome == "warn")
+        assert np.trapezoid(result.density, result.support) == pytest.approx(1)
+        assert np.all(result.density >= 0)

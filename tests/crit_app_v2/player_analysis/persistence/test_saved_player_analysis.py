@@ -21,12 +21,10 @@ from crit_app_v2.db.player_analysis import (
 from crit_app_v2.db.schema import create_tables
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer, EncounterUrl
 from crit_app_v2.game_data import Job, Role
-from crit_app_v2.game_data.encounters import get_encounter_spec
 from crit_app_v2.player_analysis.calculation import player_calculation
 from crit_app_v2.player_analysis.calculation.dps_distribution import PlayerDpsDistribution
 from crit_app_v2.player_analysis.persistence import load as saved
 from crit_app_v2.player_analysis.persistence import save as save_player_analysis
-from crit_app_v2.player_analysis.preparation.helpers import DISCRETIZATION_LEVEL_MAP
 
 
 def _rotation(label: str) -> SimpleNamespace:
@@ -166,8 +164,8 @@ def test_saved_analysis_recomputes_only_flagged_blobs(
     calculations = []
     monkeypatch.setattr(saved, "build_rotation_table", lambda prepared: builds.append(prepared) or _rotation("new"))
 
-    def calculate(prepared, rotation_df, fight_time, *, action_delta, **_kwargs):
-        calculations.append((prepared, rotation_df.iloc[0, 0], fight_time, action_delta))
+    def calculate(prepared, rotation_df, fight_time, **_kwargs):
+        calculations.append((prepared, rotation_df.iloc[0, 0], fight_time))
         return _job_result()
 
     monkeypatch.setattr(player_calculation, "rotation_analysis", calculate)
@@ -185,9 +183,7 @@ def test_saved_analysis_recomputes_only_flagged_blobs(
     assert len(calculations) == distribution_flag
     if calculations:
         assert calculations[0][1] == ("new" if rotation_flag else "old")
-        encounter_spec = get_encounter_spec(result.encounter_selection.encounter.encounter_id)
-        assert encounter_spec is not None
-        assert calculations[0][3] == DISCRETIZATION_LEVEL_MAP[encounter_spec.level]
+        assert calculations[0][2] == result.rotation.fight_dps_time
     record = load_player_analysis_record("saved-id")
     assert record is not None
     assert (record.redo_rotation_flag, record.redo_dps_pdf_flag) == (0, 0)

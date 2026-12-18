@@ -6,7 +6,9 @@ import pandas as pd
 import pytest
 
 from crit_app_v2.game_data import Job, Role
+from crit_app_v2.player_analysis.calculation.calculation_settings import player_calculation_settings
 from crit_app_v2.player_analysis.calculation.rotation_analysis import rotation_analysis
+from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 
 
 class _FakeJobAnalysis:
@@ -63,7 +65,30 @@ def test_rotation_analysis_dispatches_by_validated_role(
     assert result.role_name == expected
     assert result.rotation_df is rotation_df
     assert result.analysis_time == 95.0
-    assert result.rotation_options["action_delta"] == 10
+
+
+@pytest.mark.parametrize(("encounter_id", "level"), [(88, 90), (93, 100)], ids=["level-90", "level-100"])
+def test_rotation_analysis_uses_level_sampling_settings(monkeypatch, make_prepared, encounter_id, level):
+    """Use the standalone player sampling settings whenever overrides are omitted."""
+    import crit_app_v2.player_analysis.calculation.rotation_analysis as module
+
+    monkeypatch.setattr(module, "Melee", lambda *_a, **kwargs: _FakeJobAnalysis("melee", **kwargs))
+    original = make_prepared(Role.MELEE, Job.DRAGOON)
+    prepared = PreparedPlayerAnalysis(
+        encounter=original.encounter.model_copy(update={"encounter_id": encounter_id}),
+        encounter_level=level,
+        player_input=original.player_input,
+        phase_id=0,
+    )
+    result = rotation_analysis(prepared, pd.DataFrame(), 95.0)
+    settings = player_calculation_settings(level)
+    assert result.rotation_options["rotation_delta"] == settings["rotation_delta"]
+    assert result.rotation_options["rotation_pdf_step"] == settings["rotation_step"]
+    assert result.rotation_options["action_delta"] == settings["action_delta"]
+
+    # An explicit override should only replace the corresponding default.
+    overridden = rotation_analysis(prepared, pd.DataFrame(), 95.0, action_delta=3)
+    assert overridden.rotation_options == result.rotation_options | {"action_delta": 3}
 
 
 _MAIN_STAT_KWARG = {

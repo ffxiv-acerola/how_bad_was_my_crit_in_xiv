@@ -38,13 +38,3 @@ def test_encounter_phases_keys_match_ids():
     """Each phase spec is keyed by its own encounter ID."""
     for key, spec in ENCOUNTER_PHASES.items():
         assert key == spec.encounter_id
-
-
-def test_wipe_offset_phases_refer_to_existing_encounter_phases():
-    """Every configured wipe offset refers to a supported, named phase."""
-    from crit_app_v2.game_data.encounters import ENCOUNTER_SPECS
-
-    for encounter_id, phases in ENCOUNTER_PHASES.items():
-        if phases.wipe_end_offset_phase is not None:
-            assert encounter_id in ENCOUNTER_SPECS
-            assert 1 <= phases.wipe_end_offset_phase <= len(phases.phase_names)

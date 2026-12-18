@@ -28,6 +28,17 @@ class RotationTableResult(Protocol):
     fight_dps_time: float
     fight_name: str
     fight_start_time: float
+    fight_end_time: float
+    kill: bool
+
+    def make_rotation_df(
+        self,
+        actions_df: pd.DataFrame,
+        t_end_clip: float | None = None,
+        *,
+        return_clipped: bool = False,
+    ) -> pd.DataFrame | None:
+        """Aggregate actions in a selected fight window."""
 
 
 def build_rotation_table(prepared: PreparedPlayerAnalysis) -> RotationTableResult:

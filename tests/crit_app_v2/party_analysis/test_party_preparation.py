@@ -1,13 +1,16 @@
 """Tests for trusted preparation of all party player inputs."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from pydantic import AnyHttpUrl
 
 from crit_app_v2.fflogs_encounters.models import Encounter, EncounterPlayer, EncounterUrl
 from crit_app_v2.game_data import STAT_INPUTS, Job, Role, Stats, required_stats
+from crit_app_v2.game_data.encounters import ENCOUNTER_SPECS
 from crit_app_v2.party_analysis import prior_analyses
+from crit_app_v2.party_analysis.calculation_settings import party_calculation_settings
 from crit_app_v2.party_analysis.preparation import (
     PartyPreparationError,
     PartyPreparationErrorCode,
@@ -202,12 +205,12 @@ def test_prior_lookup_reuses_provider_backed_player_results(app_database, party_
 
 
 @pytest.mark.parametrize(
-    ("encounter_id", "phase", "expected"),
-    [(93, "0", True), (1079, "0", True), (1079, "2", False)],
-    ids=["whole-fight", "fru-whole-fight", "fru-phase"],
+    ("encounter_id", "phase", "kill", "expected"),
+    [(93, "0", True, True), (1079, "0", True, True), (1079, "0", False, False), (1079, "2", True, False)],
+    ids=["whole-fight-kill", "fru-whole-fight-kill", "fru-wipe", "fru-phase"],
 )
-def test_prepared_party_identifies_kill_time_analysis(party_data, encounter_id, phase, expected):
-    """Determine kill-time eligibility during preparation without rotations."""
+def test_prepared_party_identifies_kill_time_analysis(party_data, encounter_id, phase, kill, expected):
+    """Determine kill-time eligibility from the prepared phase and rotation outcome."""
     encounter, entries = party_data
     encounter = encounter.model_copy(
         update={"encounter_id": encounter_id, "last_phase_index": 5 if encounter_id == 1079 else 0}
@@ -215,7 +218,16 @@ def test_prepared_party_identifies_kill_time_analysis(party_data, encounter_id, 
     prepared = prepare_party_analysis(
         encounter, phase, [entry[0] for entry in entries], [entry[1] for entry in entries]
     )
-    assert prepared.perform_kill_time_analysis is expected
+    rotations = [SimpleNamespace(kill=kill, fight_end_time=100_000) for player in prepared.players]
+    assert prepared.perform_kill_time_analysis(rotations) is expected
+
+
+def test_party_settings_cover_supported_encounter_levels():
+    """Every analyzable party encounter must have total-damage sampling settings."""
+    for level in {spec.level for spec in ENCOUNTER_SPECS.values() if spec.party_analyzeable}:
+        settings = party_calculation_settings(level)
+        assert settings["analysis_time"] == 1
+        assert settings["rotation_delta"] > 0 and settings["rotation_step"] > 0 and settings["action_delta"] > 0
 
 
 def test_development_snapshot_reuses_identical_inputs_and_preserves_results(party_data, monkeypatch, tmp_path):
@@ -236,8 +248,8 @@ def test_development_snapshot_reuses_identical_inputs_and_preserves_results(part
     def calculate(prepared, **settings):
         player_id = prepared.player_input.player.player_id
         calls.append(("player", player_id))
-        assert settings["analysis_time"] == 1
-        assert settings["retain_action_moments"]
+        assert settings.pop("retain_action_moments") is True
+        assert settings == party_calculation_settings(party.encounter_level)
         return PlayerCalculation(rotation=player_id, job_result=list(range(1_000)))
 
     monkeypatch.setattr(dev_snapshots, "load_limit_break_hits", load_lb)

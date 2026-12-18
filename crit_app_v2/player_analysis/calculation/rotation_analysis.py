@@ -6,6 +6,9 @@ import pandas as pd
 from ffxiv_stats.jobs import Healer, MagicalRanged, Melee, PhysicalRanged, Tank
 
 from crit_app_v2.game_data import Role
+from crit_app_v2.player_analysis.calculation.calculation_settings import (
+    player_calculation_settings,
+)
 from crit_app_v2.player_analysis.calculation.dps_distribution import JobAnalysisResult
 from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 
@@ -15,9 +18,9 @@ def rotation_analysis(
     rotation_df: pd.DataFrame,
     analysis_time: float,
     *,
-    rotation_delta: int = 100,
-    rotation_step: float = 0.5,
-    action_delta: int = 10,
+    rotation_delta: int | None = None,
+    rotation_step: float | None = None,
+    action_delta: int | None = None,
     compute_mgf: bool = False,
     retain_action_moments: bool = False,
 ) -> JobAnalysisResult:
@@ -31,12 +34,9 @@ def rotation_analysis(
         Aggregated action rotation from ``fflogs_rotation.RotationTable``.
     analysis_time
         Fight time in seconds passed to the rotation analyzer.
-    rotation_delta
-        Rotation DPS discretization width.
-    rotation_step
-        Rotation PDF sampling step.
-    action_delta
-        Action DPS discretization width.
+    rotation_delta, rotation_step, action_delta
+        Overrides for the rotation and action discretization and PDF sampling.
+        Omitted values use the encounter level's player calculation settings.
     compute_mgf
         Whether to compute the moment-generating function.
     retain_action_moments
@@ -52,6 +52,7 @@ def rotation_analysis(
     ValueError
         If the rotation role is unsupported.
     """
+    settings = player_calculation_settings(prepared.encounter_level)
     stats = prepared.player_input.stats
     # ffxiv_stats requires Strength for these roles even though their auto
     # attacks are excluded. Pet damage uses the separate pet_attack_power.
@@ -129,9 +130,13 @@ def rotation_analysis(
     job_analysis.attach_rotation(
         rotation_df,
         analysis_time,
-        rotation_delta=rotation_delta,
-        rotation_pdf_step=rotation_step,
-        action_delta=action_delta,
+        rotation_delta=settings["rotation_delta"]
+        if rotation_delta is None
+        else rotation_delta,
+        rotation_pdf_step=settings["rotation_step"]
+        if rotation_step is None
+        else rotation_step,
+        action_delta=settings["action_delta"] if action_delta is None else action_delta,
         purge_action_moments=not retain_action_moments,
         compute_mgf=compute_mgf,
     )
