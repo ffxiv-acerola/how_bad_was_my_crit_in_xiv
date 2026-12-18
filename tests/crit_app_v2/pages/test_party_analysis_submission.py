@@ -35,9 +35,7 @@ def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected, mo
         "find_prior_party_analyses",
         lambda _: SimpleNamespace(party_analysis_id="saved", needs_recompute=False, players={}),
     )
-    monkeypatch.setattr(
-        party_analysis, "load_limit_break_hits", lambda *_: pytest.fail("Saved result needs no LB query")
-    )
+    monkeypatch.setattr(party_analysis, "DEBUG", False)
     result, preview, ticks, max_ticks = party_analysis.analyze_party(
         n_clicks=clicks,
         encounter={"draft": "unchanged"},
@@ -159,10 +157,46 @@ def test_party_preview_advances_by_player(tick, percent, label, running):
         "encounter": encounter,
         "jobs": [("war", "Warrior", "First"), ("war", "Warrior", "Second")],
     }
-    _, icons, progress, status, disabled = party_analysis.show_party_progress(
+    _, icons, progress, status, disabled, timer_disabled = party_analysis.show_party_progress(
         preview=preview, ticks=tick, encounter=encounter
     )
     assert progress == percent
     assert status == label
     assert disabled is running
+    assert timer_disabled is not running
     assert [index for index, icon in enumerate(icons) if icon.children.bg == "teal.9"] == ([tick] if running else [])
+
+
+def test_debug_submission_schedules_snapshot_from_prepared_inputs(monkeypatch, tmp_path):
+    """Pass validated inputs to the dev worker and let it check snapshot reuse."""
+    player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player")
+    prepared = SimpleNamespace(players=[SimpleNamespace(player=player)])
+
+    def start(received, root):
+        assert received is prepared
+        assert root == tmp_path / "dev-party-snapshots"
+        return "capture-key"
+
+    monkeypatch.setattr(party_analysis, "DEBUG", True)
+    monkeypatch.setattr(party_analysis, "BLOB_URI", tmp_path)
+    monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
+    monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: prepared)
+    monkeypatch.setattr(party_analysis, "start_snapshot_run", start)
+    monkeypatch.setattr(
+        party_analysis,
+        "find_prior_party_analyses",
+        lambda _: pytest.fail("Development results are separate from saved analyses"),
+    )
+    feedback, progress, ticks, max_ticks = party_analysis.analyze_party(
+        n_clicks=1,
+        encounter={"loaded": True},
+        fflogs_url="log",
+        phase="0",
+        stat_ids=[],
+        stats=[],
+        status_ids=[],
+        statuses=["Ready"],
+    )
+    assert feedback == ""
+    assert progress["snapshot_run"] == "capture-key"
+    assert (ticks, max_ticks) == (0, -1)

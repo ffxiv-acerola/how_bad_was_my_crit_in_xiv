@@ -315,7 +315,7 @@ def quick_build_input(
                                         size="lg",
                                         attributes={
                                             "root": {
-                                                "aria-label": "Party analysis preview progress"
+                                                "aria-label": "Party analysis progress"
                                             }
                                         },
                                     ),

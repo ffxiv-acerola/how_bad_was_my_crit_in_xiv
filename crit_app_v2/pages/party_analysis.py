@@ -21,7 +21,7 @@ from crit_app_v2.build_providers.party_builds import (
     PartyBuildIssueKind,
     fetch_party_builds,
 )
-from crit_app_v2.config import DEBUG
+from crit_app_v2.config import BLOB_URI, DEBUG
 from crit_app_v2.db.encounter import load_encounter, save_encounter
 from crit_app_v2.fflogs_encounters.encounter_preparation import (
     EncounterPreparationError,
@@ -29,11 +29,13 @@ from crit_app_v2.fflogs_encounters.encounter_preparation import (
 )
 from crit_app_v2.fflogs_encounters.encounters import fetch_encounter
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
-
-# from crit_app_v2.fflogs_encounters.limit_break import load_limit_break_hits
 from crit_app_v2.fflogs_encounters.models import Encounter
 from crit_app_v2.game_data import JOB_SPECS, Role, Stats
 from crit_app_v2.game_data.encounters import is_party_analyzeable
+from crit_app_v2.party_analysis.dev_snapshots import (
+    get_snapshot_run,
+    start_snapshot_run,
+)
 from crit_app_v2.party_analysis.preparation import (
     PartyPreparationError,
     PartyPreparationErrorCode,
@@ -361,6 +363,7 @@ def validate_party_stats(values, ids, encounter_data):
     Output("party-progress-bar", "value"),
     Output("party-progress-status", "children"),
     Output("party-analyze-button", "disabled"),
+    Output("party-preview-timer", "disabled"),
     Input("party-preview-jobs", "data"),
     Input("party-preview-timer", "n_intervals"),
     Input("party-loaded-encounter", "data"),
@@ -368,11 +371,29 @@ def validate_party_stats(values, ids, encounter_data):
 def show_party_progress(preview, ticks, encounter):
     """Show one active player at a time, including when jobs repeat."""
     if not preview or preview["encounter"] != encounter:
-        return {"display": "none"}, [], 0, "", False
+        return {"display": "none"}, [], 0, "", False, True
 
     jobs = preview["jobs"]
     completed = min(ticks or 0, len(jobs))
     active = completed < len(jobs)
+    status = None
+    if "snapshot_run" in preview:
+        run = get_snapshot_run(preview["snapshot_run"])
+        completed = run.completed if run is not None else 0
+        future = run.future if run is not None else None
+        active = future is not None and not future.done()
+        if future is None:
+            status = "Snapshot run is unavailable. Click Analyze party to retry."
+        elif not active:
+            try:
+                path, reused = future.result()
+                completed = len(jobs)
+                status = f"Snapshot {'unchanged' if reused else 'saved'} at {path}"
+            except FFLogsError as error:
+                status = fflogs_error_message(error)
+            except Exception:
+                logger.exception("Unable to capture the development party snapshot")
+                status = "Could not save the party snapshot. Check the server log."
     icons = []
     for index, (glyph, job, player) in enumerate(jobs):
         current = active and index == completed
@@ -394,12 +415,13 @@ def show_party_progress(preview, ticks, encounter):
             )
         )
 
-    if active:
+    if status is None and active and completed < len(jobs):
         _, job, player = jobs[completed]
-        status = f"Preview {completed + 1} of {len(jobs)} · {job} · {player}"
-    else:
-        status = "Progress preview complete."
-    return {}, icons, 100 * completed / len(jobs), status, active
+        verb = "Analyzing" if "snapshot_run" in preview else "Preview"
+        status = f"{verb} {completed + 1} of {len(jobs)} · {job} · {player}"
+    if status is None:
+        status = "Saving snapshot…" if active else "Progress preview complete."
+    return {}, icons, 100 * completed / len(jobs), status, active, not active
 
 
 @callback(
@@ -427,7 +449,7 @@ def analyze_party(
     status_ids,
     statuses,
 ):
-    """Prepare the party and start a timed progress preview."""
+    """Prepare the party and start a development snapshot or progress preview."""
     unchanged = (no_update,) * 3
     if not n_clicks:
         return (no_update, *unchanged)
@@ -457,26 +479,15 @@ def analyze_party(
             "The party encounter or builds are invalid. Review the log and player stats.",
             *unchanged,
         )
-    try:
-        prior = find_prior_party_analyses(prepared)
-    except sqlite3.Error:
-        logger.exception("Unable to look up prior party analyses")
-        return (
-            "Previous analyses are unavailable. Please try again later.",
-            *unchanged,
-        )
-    if (
-        prior.party_analysis_id is None
-        or prior.needs_recompute
-        or any(player.needs_recompute for player in prior.players.values())
-    ):
+    if not DEBUG:
         try:
-            # Temporarily skip for the inner loop
-            pass
-            # _ = load_limit_break_hits(prepared.encounter, prepared.phase_id)
-        except FFLogsError as error:
-            logger.exception("Unable to load Limit Break damage for party analysis")
-            return (fflogs_error_message(error), *unchanged)
+            _ = find_prior_party_analyses(prepared)
+        except sqlite3.Error:
+            logger.exception("Unable to look up prior party analyses")
+            return (
+                "Previous analyses are unavailable. Please try again later.",
+                *unchanged,
+            )
     jobs = [
         (
             JOB_SPECS[entry.player.job].icon_glyph,
@@ -485,4 +496,7 @@ def analyze_party(
         )
         for entry in prepared.players
     ]
+    if DEBUG:
+        run_id = start_snapshot_run(prepared, BLOB_URI / "dev-party-snapshots")
+        return "", {"encounter": encounter, "jobs": jobs, "snapshot_run": run_id}, 0, -1
     return "", {"encounter": encounter, "jobs": jobs}, 0, len(jobs)

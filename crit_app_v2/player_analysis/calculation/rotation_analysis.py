@@ -19,6 +19,7 @@ def rotation_analysis(
     rotation_step: float = 0.5,
     action_delta: int = 10,
     compute_mgf: bool = False,
+    retain_action_moments: bool = False,
 ) -> JobAnalysisResult:
     """Calculate DPS statistics for a prepared player's rotation.
 
@@ -38,6 +39,8 @@ def rotation_analysis(
         Action DPS discretization width.
     compute_mgf
         Whether to compute the moment-generating function.
+    retain_action_moments
+        Preserve action-level moments on the result.
 
     Returns
     -------
@@ -129,7 +132,7 @@ def rotation_analysis(
         rotation_delta=rotation_delta,
         rotation_pdf_step=rotation_step,
         action_delta=action_delta,
-        purge_action_moments=True,
+        purge_action_moments=not retain_action_moments,
         compute_mgf=compute_mgf,
     )
     return cast(JobAnalysisResult, cast(object, job_analysis))
