@@ -39,6 +39,7 @@ def layout() -> dmc.Container:
                     "or follow a link to revisit an analysis.",
                     c="dimmed",
                 ),
+                dmc.Text(id="legacy-history-warning", c="yellow", size="sm"),
                 dag.AgGrid(
                     id=HISTORY_GRID_ID,
                     rowData=[],
@@ -82,6 +83,23 @@ def populate_history_grid(
 ) -> list[dict[str, object]]:
     """Fill the grid from the v2 history merged with the legacy history."""
     return history_rows(merged_history(history_data, legacy_history_data))
+
+
+@callback(
+    Output("legacy-history-warning", "children"),
+    Input("analysis-history", "data"),
+)
+def legacy_history_warning(data: object) -> str:
+    """Report legacy history entries that could not be displayed."""
+    result = read_legacy_history(data)
+    if result.unreadable or result.skipped:
+        logger.warning(
+            "Legacy history could not be fully read; skipped=%d unreadable=%s",
+            result.skipped,
+            result.unreadable,
+        )
+        return "Some previous analyses could not be displayed. Your original history remains saved."
+    return ""
 
 
 @callback(

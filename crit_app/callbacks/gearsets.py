@@ -1,5 +1,7 @@
 """Callbacks wiring the saved-gearset manager to the player-analysis form."""
 
+import logging
+
 from dash import ALL, Input, Output, State, callback, ctx, no_update
 from dash.exceptions import PreventUpdate
 from pydantic import ValidationError
@@ -56,6 +58,7 @@ _SKIPPED_MESSAGE = (
     "{count} saved gearset(s) are no longer valid and were ignored. They are "
     "removed the next time you change your gearsets."
 )
+logger = logging.getLogger(__name__)
 
 
 def _library(data: object) -> GearsetLibrary:
@@ -149,7 +152,21 @@ def initialize_gearsets(
     library_output = no_update
     message = no_update
     if stored_library is None:
-        library = migrate_legacy_gearsets(legacy_gearsets, legacy_default_index).library
+        result = migrate_legacy_gearsets(legacy_gearsets, legacy_default_index)
+        library = result.library
+        if isinstance(legacy_gearsets, list) and legacy_gearsets:
+            logger.info(
+                "Legacy gearset migration imported %d and skipped %d records",
+                len(library.gearsets),
+                result.skipped,
+            )
+            message = (
+                f"Imported {len(library.gearsets)} saved gearset(s). "
+                f"{result.skipped} could not be imported. Your original gearsets remain saved."
+            )
+        elif legacy_gearsets is not None and not isinstance(legacy_gearsets, list):
+            logger.warning("Legacy gearset migration could not read stored data")
+            message = "Saved gearsets could not be imported. Your original gearsets remain saved."
         # Never persist an empty library: the local store may simply not be
         # hydrated yet, and writing would overwrite the user's saved gearsets.
         if library.gearsets:

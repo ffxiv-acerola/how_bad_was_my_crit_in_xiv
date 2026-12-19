@@ -1,6 +1,6 @@
 """Models for the browser-local history of completed analyses."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -131,5 +131,11 @@ class HistoryLibrary(BaseModel):
     def newest_first(self) -> tuple[HistoryRecord, ...]:
         """Return records ordered by analysis time, newest first."""
         return tuple(
-            sorted(self.records, key=lambda r: r.analysis_datetime, reverse=True)
+            sorted(
+                self.records,
+                key=lambda record: record.analysis_datetime
+                if record.analysis_datetime.tzinfo is not None
+                else record.analysis_datetime.replace(tzinfo=UTC),
+                reverse=True,
+            )
         )

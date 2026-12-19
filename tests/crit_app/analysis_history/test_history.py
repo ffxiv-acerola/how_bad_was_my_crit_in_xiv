@@ -1,6 +1,6 @@
 """Tests for analysis-history models, legacy conversion, and store serialization."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -155,6 +155,29 @@ class TestHistoryLibrary:
 
 class TestLegacyHistory:
     """Conversion of the legacy ``analysis-history`` store."""
+
+    @pytest.mark.parametrize(
+        ("time", "seconds"),
+        [("10:00", 600), ("01:59.1000", 120)],
+        ids=["whole-seconds", "rounding-rollover"],
+    )
+    def test_older_history_formats(self, time, seconds):
+        """Read older capitalization, empty hierarchy IDs, and duration formats."""
+        raw = _legacy(analysis_scope="Player analysis", hierarchy_id="", kill_time=time)
+        (record,) = read_legacy_history([raw]).library.records
+        assert record.kill_time == seconds and record.hierarchy_id is None
+
+    def test_legacy_child_remains_accessible(self):
+        """Keep an older party member link when the parent is unavailable."""
+        raw = _legacy(analysis_scope="Player analysis", hierarchy="Child", hierarchy_id="party")
+        (record,) = read_legacy_history([raw]).library.records
+        assert record.scope is AnalysisScope.PLAYER and record.hierarchy is None
+
+    def test_mixed_timezone_history_sorts(self):
+        """A timezone-aware record does not prevent history from loading."""
+        old = _record("old", analysis_datetime=datetime(2025, 1, 1))
+        new = _record("new", analysis_datetime=datetime(2025, 1, 2, tzinfo=UTC))
+        assert [record.analysis_id for record in HistoryLibrary(records=(old, new)).newest_first()] == ["new", "old"]
 
     def test_converts_a_legacy_entry(self):
         """A realistic legacy entry maps onto the new record."""

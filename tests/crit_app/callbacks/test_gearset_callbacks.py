@@ -101,6 +101,27 @@ def test_initialize_migrates_legacy_data_when_library_is_missing():
     assert build["build_name"] == "Old"
 
 
+def test_initialize_reports_skipped_legacy_gearsets(caplog):
+    """Report and log rejected legacy records without changing the old store."""
+    valid = {
+        "role": "Healer",
+        "name": "Valid",
+        "main_stat": 4000,
+        "determination": 2000,
+        "speed": 500,
+        "crit": 2500,
+        "direct_hit": 1000,
+        "weapon_damage": 140,
+    }
+    legacy = [valid, {"role": "Healer", "name": "Invalid"}]
+    with caplog.at_level("INFO"):
+        data, _, _, message = callbacks.initialize_gearsets(False, None, legacy, None)
+    assert len(load_library_from_storage(data).library.gearsets) == 1
+    assert "1 could not be imported" in message
+    assert "skipped 1" in caplog.text
+    assert legacy[1] == {"role": "Healer", "name": "Invalid"}
+
+
 def test_initialize_does_not_rewrite_existing_library():
     """Leave an existing library untouched and ignore legacy stores."""
     gearset = make_gearset()
