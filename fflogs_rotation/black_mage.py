@@ -343,11 +343,11 @@ class BlackMageActions(BuffQuery):
 
         return df
 
-    # TODO: update to self method
-    def _thundercloud_times(self, thundercloud_auras) -> None:
+    def _thundercloud_times(self, thundercloud_auras, report_start: int) -> None:
+        """Convert Thundercloud aura bands to absolute timestamps."""
         if len(thundercloud_auras) > 0:
             self.thundercloud_times = (
-                pd.DataFrame(thundercloud_auras[0]["bands"]) + self.report_start
+                pd.DataFrame(thundercloud_auras[0]["bands"]) + report_start
             ).to_numpy()
         # Post Dawntrail this is impossible, so just make a 1 x 2 array with impossible timestamps.
         else:
@@ -438,7 +438,8 @@ class BlackMageActions(BuffQuery):
 
         # Thundercloud buff (only for pre-Dawntrail)
         self._thundercloud_times(
-            response["data"]["reportData"]["report"]["thundercloud"]["data"]["auras"]
+            response["data"]["reportData"]["report"]["thundercloud"]["data"]["auras"],
+            start_time,
         )
         return transpose_df, umbral_soul_df, manafont_df
 
