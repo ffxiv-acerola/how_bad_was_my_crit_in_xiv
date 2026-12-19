@@ -13,8 +13,10 @@ class RotationCalculationSettings(TypedDict):
 
 def player_calculation_settings(encounter_level: int) -> RotationCalculationSettings:
     """Return the active-time DPS sampling settings for an encounter level."""
+    # Finer action grids reduce cumulative bias from discretizing individual hits.
+    action_delta, rotation_delta = {90: (1, 20), 100: (3, 30)}[encounter_level]
     return {
         "rotation_step": 0.5,
-        "rotation_delta": 100,
-        "action_delta": {90: 4, 100: 10}[encounter_level],
+        "rotation_delta": rotation_delta,
+        "action_delta": action_delta,
     }
