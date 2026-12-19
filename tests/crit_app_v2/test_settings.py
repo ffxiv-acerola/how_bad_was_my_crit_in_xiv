@@ -26,7 +26,15 @@ def _run_settings(
 ) -> subprocess.CompletedProcess[str]:
     """Import an isolated settings module with a controlled environment."""
     environment = os.environ.copy()
-    for name in ("FFLOGS_TOKEN", "DB_URI", "BLOB_URI", "DASH_DEBUG", "REACT_VERSION", "PYTHON_DOTENV_DISABLED"):
+    for name in (
+        "FFLOGS_TOKEN",
+        "DB_URI",
+        "BLOB_URI",
+        "DASH_DEBUG",
+        "DASH_CACHE_DIR",
+        "REACT_VERSION",
+        "PYTHON_DOTENV_DISABLED",
+    ):
         environment.pop(name, None)
     environment.update(values)
     environment["PYTHONPATH"] = str(project)
@@ -78,6 +86,27 @@ def test_debug_value(isolated_project: Path, value: str, expected: bool) -> None
         "DASH_DEBUG": value,
     }
     result = _run_settings(isolated_project, values, f"import isolated.settings as s; assert s.DEBUG is {expected}")
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("use_custom_path", [False, True], ids=["default", "configured"])
+def test_background_cache_path(isolated_project: Path, use_custom_path: bool) -> None:
+    """Share the callback cache beside the database unless a path is configured."""
+    database = isolated_project / "data" / "reports.db"
+    expected = isolated_project / "job-cache" if use_custom_path else database.parent / "dash-cache"
+    values = {
+        "FFLOGS_TOKEN": "test-token",
+        "DB_URI": str(database),
+        "BLOB_URI": str(isolated_project / "blobs"),
+        "DASH_DEBUG": "false",
+    }
+    if use_custom_path:
+        values["DASH_CACHE_DIR"] = str(expected)
+    result = _run_settings(
+        isolated_project,
+        values,
+        f"from pathlib import Path; import isolated.settings as s; assert s.DASH_CACHE_DIR == Path({str(expected)!r})",
+    )
     assert result.returncode == 0, result.stderr
 
 

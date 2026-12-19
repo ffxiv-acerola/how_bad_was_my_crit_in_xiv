@@ -2,10 +2,12 @@
 
 import json
 import logging
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from threading import Event
-from time import monotonic, sleep
 from types import SimpleNamespace
 
 import numpy as np
@@ -271,45 +273,78 @@ def test_party_without_kill_time_still_persists_full_distribution(
     assert saved.full_distribution.mean == pytest.approx(4172)
 
 
-def test_party_run_worker_queues_and_coalesces(prepared_party, monkeypatch):
-    """Two distinct submissions execute serially and identical active ones share a run."""
-    first_started, release_first = Event(), Event()
+def test_party_run_waits_for_other_process_and_refreshes_prior(prepared_party, monkeypatch, tmp_path):
+    """Block calculation while another process holds the lock, then look up prior results."""
+    monkeypatch.setattr(runs, "DASH_CACHE_DIR", tmp_path)
     prior = find_prior_party_analyses(prepared_party)
-    second_encounter = prepared_party.encounter.model_copy(update={"encounter_id": 1079, "last_phase_index": 5})
-    second_party = PreparedPartyAnalysis(
-        encounter=second_encounter, phase_id=2, encounter_level=100, players=prepared_party.players
-    )
-    execution_order = []
+    waiting = Event()
+    looked_up = Event()
 
-    def execute(party, _prior, progress, *, run_id):
-        execution_order.append(party.phase_id)
-        progress(1, "Analyzing", party.players[1].player.player_id)
-        if party.phase_id == 0:
-            first_started.set()
-            assert release_first.wait(5)
+    def progress(*_args):
+        waiting.set()
+
+    def lookup(party):
+        assert party is prepared_party
+        looked_up.set()
+        return prior
+
+    def execute(party, received_prior, _progress, *, run_id):
+        assert party is prepared_party and received_prior is prior
         return workflow.PartyRunOutcome(run_id, 0.5, 0, False)
 
+    monkeypatch.setattr(runs, "find_prior_party_analyses", lookup)
     monkeypatch.setattr(runs, "run_party_analysis", execute)
-    monkeypatch.setattr(runs, "find_prior_party_analyses", lambda _: prior)
-    monkeypatch.setattr(runs, "_runs", {})
-    monkeypatch.setattr(runs, "_active", {})
-    first_id = runs.start_party_run(prepared_party, prior)
-    try:
-        assert first_started.wait(5)
-        assert runs.start_party_run(prepared_party, prior) == first_id
-        second_id = runs.start_party_run(second_party, prior)
-        assert second_id != first_id
-        assert runs.get_party_run(first_id).completed == 1
-        assert runs.get_party_run(second_id).status == "Waiting to analyze party"
-        assert execution_order == [0]
-    finally:
-        release_first.set()
-    deadline = monotonic() + 5
-    while not runs.get_party_run(second_id).done and monotonic() < deadline:
-        sleep(0.01)
-    assert execution_order == [0, 2]
-    assert runs.get_party_run(first_id).outcome is not None
-    assert runs.get_party_run(second_id).outcome is not None
+    command = (
+        "from filelock import FileLock; import sys\n"
+        "with FileLock(sys.argv[1]):\n"
+        "    print('locked', flush=True)\n"
+        "    input()\n"
+    )
+    with (
+        subprocess.Popen(
+            [sys.executable, "-c", command, str(tmp_path / "party-analysis.lock")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as holder,
+        ThreadPoolExecutor(max_workers=1) as worker,
+    ):
+        assert holder.stdout.readline().strip() == "locked"
+        future = worker.submit(runs.run_serial_party_analysis, prepared_party, progress, run_id="queued")
+        try:
+            assert waiting.wait(5)
+            assert not looked_up.wait(0.2)
+        finally:
+            holder.stdin.write("\n")
+            holder.stdin.flush()
+            holder.wait(timeout=5)
+        assert future.result(timeout=5).analysis_id == "queued"
+    assert looked_up.is_set()
+
+
+def test_saved_party_run_refreshes_prior_under_original_id(prepared_party, monkeypatch, tmp_path):
+    """A queued saved party reloads the specific saved ID before executing."""
+    monkeypatch.setattr(runs, "DASH_CACHE_DIR", tmp_path)
+    prior = find_prior_party_analyses(prepared_party)
+    saved = SimpleNamespace(prepared=prepared_party, prior=prior)
+    calls = []
+
+    def load(analysis_id):
+        calls.append(analysis_id)
+        return saved
+
+    def execute(party, received_prior, _progress, *, run_id):
+        assert party is prepared_party and received_prior is prior
+        return workflow.PartyRunOutcome("saved-id", 0.5, 0, False)
+
+    monkeypatch.setattr(runs, "load_saved_party_analysis", load)
+    monkeypatch.setattr(runs, "find_prior_party_analyses", lambda _: pytest.fail("Unexpected general lookup"))
+    monkeypatch.setattr(runs, "run_party_analysis", execute)
+    outcome = runs.run_serial_party_analysis(
+        prepared_party, lambda *_: None, run_id="refresh", saved_analysis_id="saved-id"
+    )
+    assert calls == ["saved-id"]
+    assert outcome.analysis_id == "saved-id"
 
 
 def test_saved_party_loads_and_validates_member_selection(prepared_party, stub_calculations, monkeypatch, tmp_path):

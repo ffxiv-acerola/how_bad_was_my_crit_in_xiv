@@ -496,8 +496,6 @@ def test_party_fetch_builds_reports_errors_and_refetches(browser_server, checked
     page.get_by_role("button", name="Fetch gearsets").click()
     expect(builds.get_by_role("button", name=re.compile("Second Tester"))).to_contain_text("Ready")
     expect(page.locator("#party-build-readiness")).to_have_text("2 of 2 builds ready")
-    page.get_by_role("button", name="Analyze party").click()
-    expect(page.locator("#party-progress-status")).to_contain_text("Preview 1 of 2")
 
 
 def test_party_fetch_disables_editing_and_shows_spinner(browser_server, checked_page: Page) -> None:

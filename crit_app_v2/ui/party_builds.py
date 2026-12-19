@@ -154,7 +154,7 @@ def quick_build_input(
     encounter: Encounter | None = None,
     builds: Mapping[int, Mapping[Stats, int]] | None = None,
     *,
-    run_data: dict[str, object] | None = None,
+    rebuild_id: str | None = None,
 ) -> dmc.Box:
     """Create the editable gearset grid and render builds for a loaded encounter.
 
@@ -164,8 +164,8 @@ def quick_build_input(
         Loaded encounter containing the party roster, if available.
     builds
         Optional prefilled stats keyed by player ID and stat enum.
-    run_data
-        Initial progress state when a saved party is being rebuilt.
+    rebuild_id
+        Saved party ID when its results need rebuilding.
 
     Returns
     -------
@@ -298,12 +298,9 @@ def quick_build_input(
                                 justify="space-between",
                                 align="center",
                             ),
-                            dcc.Store(id="party-run", data=run_data),
-                            dcc.Interval(
-                                id="party-progress-timer",
-                                interval=1000,
-                                max_intervals=-1 if run_data else 0,
-                            ),
+                            dcc.Store(id="party-rebuild-id", data=rebuild_id),
+                            dcc.Store(id="party-request"),
+                            dcc.Store(id="party-run"),
                             dmc.Box(
                                 party_build_accordion(encounter, builds)
                                 if encounter
@@ -313,7 +310,9 @@ def quick_build_input(
                             dmc.Group(
                                 [
                                     dmc.Button(
-                                        "Analyze party", id="party-analyze-button"
+                                        "Analyze party",
+                                        id="party-analyze-button",
+                                        disabled=rebuild_id is not None,
                                     ),
                                     dmc.Text(
                                         id="party-build-readiness",
@@ -345,7 +344,9 @@ def quick_build_input(
                                 ],
                                 id="party-progress",
                                 gap="xs",
-                                style={"display": "none"},
+                                style={}
+                                if rebuild_id is not None
+                                else {"display": "none"},
                             ),
                         ],
                         gap="md",

@@ -6,11 +6,12 @@ from typing import cast
 
 import dash
 import dash_mantine_components as dmc
-from dash import Input, Output, dcc
+import diskcache
+from dash import DiskcacheManager, Input, Output, dcc
 from dash.exceptions import PreventUpdate
 from flask import Flask, Response, request
 
-from crit_app_v2.config import DEBUG, REACT_VERSION
+from crit_app_v2.config import DASH_CACHE_DIR, DEBUG, REACT_VERSION
 from crit_app_v2.ui.app_shell import app_header, app_stores
 from crit_app_v2.ui.metas import (
     add_canonical_url_meta_tag,
@@ -30,6 +31,7 @@ app = dash.Dash(
     use_pages=True,
     pages_folder=str(PAGES_FOLDER),
     meta_tags=application_meta_tags(),
+    background_callback_manager=DiskcacheManager(diskcache.Cache(str(DASH_CACHE_DIR))),
 )
 
 app.title = "How bad was my crit in FFXIV?"

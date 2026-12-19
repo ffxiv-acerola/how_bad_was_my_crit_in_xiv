@@ -168,6 +168,7 @@ data/*
 .vscode/
 ffxiv_stats/*
 cache/
+dash-cache/
 db_updates/
 # Don't commit potency backups
 fflogs_rotation/job_data/*-potencies.csv

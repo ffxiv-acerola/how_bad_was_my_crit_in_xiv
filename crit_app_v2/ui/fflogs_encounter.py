@@ -95,7 +95,7 @@ def party_fflogs_encounter_card(
     builds: Mapping[int, Mapping[Stats, int]] | None = None,
     *,
     phase_id: int = 0,
-    run_data: dict[str, object] | None = None,
+    rebuild_id: str | None = None,
     completed: bool = False,
 ) -> dmc.Paper:
     """Create the party analysis introduction, encounter form, and build sections.
@@ -108,8 +108,8 @@ def party_fflogs_encounter_card(
         Optional saved player stats keyed by player ID and stat.
     phase_id
         Previously selected phase, or zero for the entire fight.
-    run_data
-        Initial progress state for a scheduled party rebuild.
+    rebuild_id
+        Saved party ID when its results need rebuilding.
     completed
         Whether current results are available and inputs should start collapsed.
 
@@ -124,7 +124,7 @@ def party_fflogs_encounter_card(
         else ([{"value": "0", "label": "Entire Fight"}], "0", _HIDDEN)
     )
     summary = None
-    if encounter is not None and (completed or run_data is not None):
+    if encounter is not None and (completed or rebuild_id is not None):
         phase_label = next(
             option["label"] for option in phase_data if option["value"] == str(phase_id)
         )
@@ -181,7 +181,7 @@ def party_fflogs_encounter_card(
                 ],
                 gap="md",
             ),
-            quick_build_input(encounter, builds, run_data=run_data),
+            quick_build_input(encounter, builds, rebuild_id=rebuild_id),
         ],
         gap="xl",
     )
@@ -218,7 +218,7 @@ def party_fflogs_encounter_card(
                     ),
                     id="party-inputs",
                     value=None if completed else "inputs",
-                    disableCollapse=run_data is not None,
+                    disableCollapse=rebuild_id is not None,
                     keepMountedMode="display-none",
                     variant="contained",
                     styles={

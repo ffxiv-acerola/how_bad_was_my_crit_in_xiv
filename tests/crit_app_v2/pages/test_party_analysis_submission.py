@@ -1,4 +1,4 @@
-"""Tests for the initial party-analysis readiness check."""
+"""Tests for party submission, background progress, and result navigation."""
 
 import sqlite3
 from datetime import datetime
@@ -11,7 +11,6 @@ import pytest
 from crit_app_v2.analysis_history import AnalysisScope, HistoryRecord, history_from_storage
 from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
 from crit_app_v2.game_data import Job
-from crit_app_v2.party_analysis.runs import PartyRunProgress
 from crit_app_v2.party_analysis.workflow import PartyRunOutcome
 from crit_app_v2.ui.fflogs_errors import fflogs_error_message
 
@@ -19,50 +18,61 @@ with patch("dash.register_page"):
     from crit_app_v2.pages import party_analysis
 
 
-@pytest.mark.parametrize(
-    ("clicks", "statuses", "expected"),
-    [
-        (None, ["Ready"], dash.no_update),
-        (1, [], "Complete all player builds before analyzing the party."),
-        (1, ["Incomplete", "Ready"], "Complete all player builds before analyzing the party."),
-        (1, ["Ready", "Needs attention"], "Complete all player builds before analyzing the party."),
-        (1, ["Ready", "Ready"], ""),
-    ],
-    ids=["unclicked", "empty", "incomplete", "invalid", "all-ready"],
-)
-def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected, monkeypatch):
-    """Gate the placeholder analysis on a nonempty list of Ready statuses."""
-    monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
+@pytest.fixture
+def prepared(monkeypatch):
+    """Stub the validated inputs for a one-player submission adapter test."""
     player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player", player_id=1)
-    prepared = SimpleNamespace(players=[SimpleNamespace(player=player)])
-    monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: prepared)
-    monkeypatch.setattr(
-        party_analysis,
-        "find_prior_party_analyses",
-        lambda _: SimpleNamespace(party_analysis_id="saved", needs_recompute=False, players={}),
-    )
-    monkeypatch.setattr(party_analysis, "start_party_run", lambda *_: "run-id")
-    result, preview, ticks, max_ticks = party_analysis.analyze_party(
-        n_clicks=clicks,
-        encounter={"draft": "unchanged"},
-        fflogs_url="log",
-        phase="0",
-        stat_ids=[],
-        stats=[],
-        status_ids=[],
-        statuses=statuses,
-    )
-    assert result == expected
-    if expected == "":
-        assert preview["jobs"] == [("war", "Warrior", "Test player", 1)]
-        assert preview["run_id"] == "run-id"
-        assert (ticks, max_ticks) == (0, -1)
-    else:
-        assert preview is ticks is max_ticks is dash.no_update
+    party = SimpleNamespace(players=[SimpleNamespace(player=player)])
+    monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
+    monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: party)
+    return party
 
 
-def test_invalid_player_does_not_trigger_lookup(monkeypatch):
-    """Reject an invalid player before searching for previous analyses."""
+@pytest.fixture
+def submit():
+    """Call the background callback with explicit browser state and capture progress."""
+    updates = []
+
+    def call(**overrides):
+        arguments = {
+            "set_progress": updates.append,
+            "request": {"request_id": "request-id", "rebuild_id": None},
+            "encounter": {"fight_id_resolved": 7},
+            "fflogs_url": "log",
+            "phase": "0",
+            "stat_ids": [],
+            "stats": [],
+            "statuses": ["Ready"],
+        }
+        return party_analysis.analyze_party(**(arguments | overrides))
+
+    return call, updates
+
+
+def test_request_party_run_only_starts_on_submission_or_rebuild():
+    """Normal page loads do not spawn background jobs; flagged saved pages do."""
+    with pytest.raises(dash.exceptions.PreventUpdate):
+        party_analysis.request_party_run(n_clicks=None, rebuild_id=None)
+    assert party_analysis.request_party_run(n_clicks=None, rebuild_id="saved")["rebuild_id"] == "saved"
+    assert party_analysis.request_party_run(n_clicks=1, rebuild_id="saved")["rebuild_id"] is None
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [[], ["Incomplete", "Ready"], ["Ready", "Needs attention"]],
+    ids=["empty", "incomplete", "invalid"],
+)
+def test_party_analysis_requires_all_builds_ready(statuses, submit, monkeypatch):
+    """Reject incomplete builds before starting the calculation."""
+    call, updates = submit
+    monkeypatch.setattr(party_analysis, "run_serial_party_analysis", lambda *_: pytest.fail("Unexpected run"))
+    feedback, result = call(statuses=statuses)
+    assert feedback == "Complete all player builds before analyzing the party."
+    assert result is None and not updates
+
+
+def test_invalid_player_does_not_trigger_run(submit, monkeypatch):
+    """Reject invalid player inputs before executing the analysis."""
     from crit_app_v2.party_analysis.preparation.party import PartyPreparationError, PartyPreparationErrorCode
 
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
@@ -71,55 +81,31 @@ def test_invalid_player_does_not_trigger_lookup(monkeypatch):
         raise PartyPreparationError(PartyPreparationErrorCode.PLAYER, 2)
 
     monkeypatch.setattr(party_analysis, "prepare_party_analysis", fail)
-    monkeypatch.setattr(party_analysis, "find_prior_party_analyses", lambda _: pytest.fail("Lookup must not run"))
-    result, *_ = party_analysis.analyze_party(
-        n_clicks=1, encounter={}, fflogs_url="log", phase="0", stat_ids=[], stats=[], status_ids=[], statuses=["Ready"]
-    )
-    assert "invalid" in result
+    monkeypatch.setattr(party_analysis, "run_serial_party_analysis", lambda *_: pytest.fail("Unexpected run"))
+    call, updates = submit
+    feedback, result = call()
+    assert "invalid" in feedback
+    assert result is None and not updates
 
 
-def test_malformed_payload_is_translated_without_lookup(monkeypatch):
+def test_malformed_payload_is_translated_without_running(submit, monkeypatch):
     """Render the preparation error for a malformed stat payload."""
     from crit_app_v2.party_analysis.preparation.party import PartyPreparationError, PartyPreparationErrorCode
 
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
 
-    def fail(_encounter, _phase, stat_ids, stats):
+    def fail(_encounter, _phase, stat_ids, _stats):
         assert stat_ids is None
         raise PartyPreparationError(PartyPreparationErrorCode.PAYLOAD)
 
     monkeypatch.setattr(party_analysis, "prepare_party_analysis", fail)
-    monkeypatch.setattr(party_analysis, "find_prior_party_analyses", lambda _: pytest.fail("Unexpected lookup"))
-    result, *_ = party_analysis.analyze_party(
-        n_clicks=1,
-        encounter={},
-        fflogs_url="log",
-        phase="0",
-        stat_ids=None,
-        stats=[],
-        status_ids=[],
-        statuses=["Ready"],
-    )
-    assert result == "The party builds are unavailable. Reload the encounter and try again."
+    call, _ = submit
+    feedback, result = call(stat_ids=None)
+    assert feedback == "The party builds are unavailable. Reload the encounter and try again."
+    assert result is None
 
 
-def test_prior_lookup_failure_shows_safe_feedback(monkeypatch):
-    """Hide database details if prior analysis lookup fails."""
-    monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
-    monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: object())
-
-    def fail(_party):
-        raise sqlite3.OperationalError("private detail")
-
-    monkeypatch.setattr(party_analysis, "find_prior_party_analyses", fail)
-    result, *_ = party_analysis.analyze_party(
-        n_clicks=1, encounter={}, fflogs_url="log", phase="0", stat_ids=[], stats=[], status_ids=[], statuses=["Ready"]
-    )
-    assert "unavailable" in result
-    assert "private detail" not in result
-
-
-def test_encounter_database_failure_shows_safe_feedback(monkeypatch):
+def test_encounter_database_failure_shows_safe_feedback(submit, monkeypatch):
     """Stop before preparation if the trusted encounter database is unavailable."""
 
     def fail(*_args):
@@ -127,11 +113,68 @@ def test_encounter_database_failure_shows_safe_feedback(monkeypatch):
 
     monkeypatch.setattr(party_analysis, "prepare_encounter", fail)
     monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: pytest.fail("Unexpected preparation"))
-    result, *_ = party_analysis.analyze_party(
-        n_clicks=1, encounter={}, fflogs_url="log", phase="0", stat_ids=[], stats=[], status_ids=[], statuses=["Ready"]
+    call, _ = submit
+    feedback, result = call()
+    assert "unavailable" in feedback and "private detail" not in feedback
+    assert result is None
+
+
+def test_submission_publishes_progress_and_completion(prepared, submit, monkeypatch):
+    """Publish progress through Dash and return the canonical completed analysis."""
+
+    def run(party, progress, *, run_id, saved_analysis_id):
+        assert party is prepared and saved_analysis_id is None
+        progress(0, "Analyzing", 1)
+        return PartyRunOutcome("saved", 0.5, 4, False)
+
+    monkeypatch.setattr(party_analysis, "run_serial_party_analysis", run)
+    call, updates = submit
+    feedback, result = call()
+    assert feedback == ""
+    _, icons, percent, status = updates[0]
+    assert status == "Analyzing" and percent == 0
+    assert icons[0].children.bg == "teal.9"
+    assert result["jobs"] == [("war", "Warrior", "Test player", 1)]
+    assert result["analysis_id"] == "saved" and result["completed"] == 1
+    assert result["active_player_id"] is None
+
+
+def test_saved_rebuild_uses_trusted_saved_inputs(prepared, submit, monkeypatch):
+    """A saved party rebuild ignores the draft and retains its canonical ID."""
+    monkeypatch.setattr(party_analysis, "load_saved_party_analysis", lambda _: SimpleNamespace(prepared=prepared))
+    monkeypatch.setattr(
+        party_analysis, "prepare_party_analysis", lambda *_: pytest.fail("Unexpected draft preparation")
     )
-    assert "unavailable" in result
-    assert "private detail" not in result
+
+    def run(party, progress, *, run_id, saved_analysis_id):
+        assert party is prepared and saved_analysis_id == "saved"
+        return PartyRunOutcome("saved", 0.5, 4, True)
+
+    monkeypatch.setattr(party_analysis, "run_serial_party_analysis", run)
+    call, _ = submit
+    feedback, result = call(request={"rebuild_id": "saved"}, statuses=[])
+    assert feedback == "" and result["analysis_id"] == "saved"
+
+
+@pytest.mark.parametrize("kind", ["database", "fflogs"], ids=["database", "provider"])
+def test_failed_run_reports_safe_feedback(prepared, submit, monkeypatch, kind):
+    """Report safe errors without a completion ID or private exception details."""
+    error = FFLogsError(FFLogsErrorCategory.FFLOGS_UNAVAILABLE, status_code=429, detail="private detail")
+
+    def fail(*args, **kwargs):
+        if kind == "fflogs":
+            raise error
+        raise sqlite3.OperationalError("private detail")
+
+    monkeypatch.setattr(party_analysis, "run_serial_party_analysis", fail)
+    call, _ = submit
+    _, result = call()
+    assert "private detail" not in result["status"]
+    assert "analysis_id" not in result
+    if kind == "fflogs":
+        assert result["status"] == fflogs_error_message(error)
+    else:
+        assert "Party analysis failed" in result["status"]
 
 
 @pytest.mark.parametrize(
@@ -149,107 +192,36 @@ def test_party_build_readiness_counts_ready_statuses(statuses, expected):
 
 
 @pytest.mark.parametrize(
-    ("tick", "percent", "label", "running"),
-    [
-        (0, 0, "Analyzing 1 of 2 · Warrior · First", True),
-        (1, 50, "Analyzing 2 of 2 · Warrior · Second", True),
-        (2, 100, "Analysis complete (50.0% party percentile). ID: saved", False),
-    ],
+    ("completed", "percent", "player_id"),
+    [(0, 0, 11), (1, 50, 12), (2, 100, None)],
     ids=["first-player", "same-job-second-player", "complete"],
 )
-def test_party_progress_advances_by_player(tick, percent, label, running, monkeypatch):
-    """Render the actual server progress for players who share a job."""
+def test_party_progress_advances_by_player(completed, percent, player_id):
+    """Highlight the actual active player when two players share a job."""
     encounter = {"fight_id_resolved": 7}
-    preview = {
+    state = {
         "encounter": encounter,
         "jobs": [("war", "Warrior", "First", 11), ("war", "Warrior", "Second", 12)],
-        "run_id": "run-id",
+        "completed": completed,
+        "status": "Analyzing" if player_id else "Complete",
+        "active_player_id": player_id,
     }
-    state = PartyRunProgress(
-        tick,
-        label,
-        11 + tick if running else None,
-        not running,
-        None if running else PartyRunOutcome("saved", 0.5, 4, False),
-    )
-    monkeypatch.setattr(party_analysis, "get_party_run", lambda _: state)
-    _, icons, progress, status, disabled, timer_disabled, locked = party_analysis.show_party_progress(
-        run_data=preview, ticks=tick, encounter=encounter
-    )
-    assert progress == percent
-    assert status == label
-    assert disabled is running
-    assert timer_disabled is not running
-    assert locked is running
-    assert [index for index, icon in enumerate(icons) if icon.children.bg == "teal.9"] == ([tick] if running else [])
+    _, icons, progress, status = party_analysis.show_party_progress(state=state, encounter=encounter)
+    assert progress == percent and status == state["status"]
+    assert [i for i, icon in enumerate(icons) if icon.children.bg == "teal.9"] == ([completed] if player_id else [])
 
 
-def test_submission_uses_prior_lookup_and_progress(monkeypatch):
-    """A prepared submission looks up prior analyses and starts progress."""
-    player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player", player_id=1)
-    prepared = SimpleNamespace(players=[SimpleNamespace(player=player)])
-
-    def lookup(received):
-        assert received is prepared
-        calls.append(received)
-
-    calls = []
-
-    monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
-    monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: prepared)
-    monkeypatch.setattr(party_analysis, "find_prior_party_analyses", lookup)
-    monkeypatch.setattr(party_analysis, "start_party_run", lambda *_: "run-id")
-    feedback, progress, ticks, max_ticks = party_analysis.analyze_party(
-        n_clicks=1,
-        encounter={"loaded": True},
-        fflogs_url="log",
-        phase="0",
-        stat_ids=[],
-        stats=[],
-        status_ids=[],
-        statuses=["Ready"],
-    )
-    assert feedback == ""
-    assert calls == [prepared]
-    assert progress == {
-        "encounter": {"loaded": True},
-        "jobs": [("war", "Warrior", "Test player", 1)],
-        "run_id": "run-id",
-    }
-    assert (ticks, max_ticks) == (0, -1)
-
-
-def test_party_progress_renders_safe_fflogs_failure(monkeypatch):
-    """Display the shared safe provider message and stop polling on failure."""
-    error = FFLogsError(FFLogsErrorCategory.FFLOGS_UNAVAILABLE, status_code=429, detail="internal response")
-    state = PartyRunProgress(done=True, fflogs_error=error)
-    monkeypatch.setattr(party_analysis, "get_party_run", lambda _: state)
-    encounter = {"fight_id_resolved": 7}
-    run = {"encounter": encounter, "run_id": "run-id", "jobs": [("war", "Warrior", "First", 11)]}
-    _, _, _, status, disabled, timer_disabled, locked = party_analysis.show_party_progress(run, 1, encounter)
-    assert status == fflogs_error_message(error)
-    assert "internal response" not in status
-    assert not disabled and timer_disabled
-    assert not locked
-
-
-def test_failed_party_run_does_not_close_inputs(monkeypatch):
+def test_failed_party_run_does_not_close_inputs():
     """Leave the input panel open when a run fails."""
-    monkeypatch.setattr(party_analysis, "get_party_run", lambda _: PartyRunProgress(done=True))
     encounter = {"fight_id_resolved": 7}
     with pytest.raises(dash.exceptions.PreventUpdate):
         party_analysis.open_completed_party(
-            disabled=True,
-            run_data={"encounter": encounter, "run_id": "run-id"},
-            encounter=encounter,
-            pathname="/party_analysis/saved",
+            run_data={"encounter": encounter, "run_id": "run-id"}, encounter=encounter, pathname="/party_analysis/saved"
         )
 
 
 def test_completed_party_is_recorded_once_across_navigation_and_recompute(monkeypatch):
     """A successful new run enters history and a same-ID rerun preserves its date."""
-    outcome = PartyRunOutcome("saved", 0.5, 4, False)
-    monkeypatch.setattr(party_analysis, "get_party_run", lambda _: PartyRunProgress(done=True, outcome=outcome))
     saved = SimpleNamespace(result=object())
     monkeypatch.setattr(party_analysis, "load_saved_party_analysis", lambda _: saved)
     first = HistoryRecord(
@@ -266,9 +238,9 @@ def test_completed_party_is_recorded_once_across_navigation_and_recompute(monkey
     )
     monkeypatch.setattr(party_analysis, "build_party_history_record", lambda *_: first)
     encounter = {"fight_id_resolved": 7}
-    run_data = {"encounter": encounter, "run_id": "run-id"}
+    run_data = {"encounter": encounter, "analysis_id": "saved"}
     path, _, _, history = party_analysis.open_completed_party(
-        disabled=True, run_data=run_data, encounter=encounter, pathname="/party_analysis"
+        run_data=run_data, encounter=encounter, pathname="/party_analysis"
     )
     assert path == "/party_analysis/saved"
     assert history_from_storage(history).records == (first,)
@@ -277,11 +249,7 @@ def test_completed_party_is_recorded_once_across_navigation_and_recompute(monkey
     monkeypatch.setattr(party_analysis, "build_party_history_record", lambda *_: updated)
     monkeypatch.setattr(party_analysis, "party_result_card", lambda _: "results")
     _, card, panel, history = party_analysis.open_completed_party(
-        disabled=True,
-        run_data=run_data,
-        encounter=encounter,
-        pathname=path,
-        history_data=history,
+        run_data=run_data, encounter=encounter, pathname=path, history_data=history
     )
     assert card == "results" and panel is None
     assert history_from_storage(history).records == (first.model_copy(update={"percentile": 0.7}),)

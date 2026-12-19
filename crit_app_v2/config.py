@@ -19,6 +19,11 @@ def _required_setting(name: str) -> str:
 FFLOGS_TOKEN = _required_setting("FFLOGS_TOKEN")
 DB_URI = Path(_required_setting("DB_URI")).resolve()
 BLOB_URI = Path(_required_setting("BLOB_URI")).resolve()
+DASH_CACHE_DIR = (
+    Path(_required_setting("DASH_CACHE_DIR")).resolve()
+    if "DASH_CACHE_DIR" in os.environ
+    else DB_URI.parent / "dash-cache"
+)
 DEBUG = _required_setting("DASH_DEBUG").lower() == "true"
 REACT_VERSION = (
     _required_setting("REACT_VERSION") if "REACT_VERSION" in os.environ else "19.2.4"

@@ -4,6 +4,7 @@ import logging
 import sqlite3
 from datetime import datetime
 from typing import Any
+from uuid import uuid4
 
 import dash
 import dash_mantine_components as dmc
@@ -45,16 +46,13 @@ from crit_app_v2.party_analysis.persistence.load import (
     load_saved_party_analysis,
     load_saved_party_member,
 )
-from crit_app_v2.party_analysis.persistence.prior_analyses import (
-    find_prior_party_analyses,
-)
 from crit_app_v2.party_analysis.preparation.models import PreparedPartyAnalysis
 from crit_app_v2.party_analysis.preparation.party import (
     PartyPreparationError,
     PartyPreparationErrorCode,
     prepare_party_analysis,
 )
-from crit_app_v2.party_analysis.runs import get_party_run, start_party_run
+from crit_app_v2.party_analysis.runs import run_serial_party_analysis
 from crit_app_v2.ui.build_errors import build_error_message
 from crit_app_v2.ui.fflogs_encounter import (
     encounter_title,
@@ -106,12 +104,6 @@ def layout(analysis_id: str | None = None, **_kwargs: object) -> dmc.Container:
                 }
                 for entry in prepared.players
             }
-            run_data = None
-            if saved.result is None:
-                run_id = start_party_run(prepared, saved.prior)
-                run_data = _party_run_data(
-                    prepared, encounter_to_store(prepared.encounter), run_id
-                )
             return dmc.Container(
                 dmc.Stack(
                     [
@@ -119,7 +111,7 @@ def layout(analysis_id: str | None = None, **_kwargs: object) -> dmc.Container:
                             prepared.encounter,
                             builds,
                             phase_id=prepared.phase_id,
-                            run_data=run_data,
+                            rebuild_id=analysis_id if saved.result is None else None,
                             completed=saved.result is not None,
                         ),
                         dmc.Box(
@@ -413,52 +405,19 @@ def validate_party_stats(values, ids, encounter_data):
     Output("party-progress-jobs", "children"),
     Output("party-progress-bar", "value"),
     Output("party-progress-status", "children"),
-    Output("party-analyze-button", "disabled"),
-    Output("party-progress-timer", "disabled"),
-    Output("party-inputs", "disableCollapse"),
     Input("party-run", "data"),
-    Input("party-progress-timer", "n_intervals"),
     Input("party-loaded-encounter", "data"),
 )
-def show_party_progress(run_data, ticks, encounter):
-    """Show one active player at a time, including when jobs repeat.
+def show_party_progress(state, encounter):
+    """Render progress or a completed result for the displayed encounter."""
+    if not state or state["encounter"] != encounter:
+        return {"display": "none"}, [], 0, ""
 
-    Parameters
-    ----------
-    run_data
-        Browser store containing the run ID, encounter and player icon data.
-    ticks
-        Interval tick count used to trigger a progress refresh.
-    encounter
-        Currently loaded browser encounter used to identify the displayed run.
-
-    Returns
-    -------
-    tuple
-        Progress visibility, player icons, percentage, status message, Analyze
-        button disabled state, polling disabled state and whether the input
-        panel must remain expanded, in callback order.
-    """
-    if not run_data or run_data["encounter"] != encounter:
-        return {"display": "none"}, [], 0, "", False, True, False
-
-    jobs = run_data["jobs"]
-    run = get_party_run(run_data["run_id"])
-    if run is None:
-        return (
-            {},
-            [],
-            0,
-            "Analysis run is unavailable. Please try again.",
-            False,
-            True,
-            False,
-        )
-    active = not run.done
-    completed = len(jobs) if run.outcome is not None else run.completed
+    jobs = state["jobs"]
+    completed = state["completed"]
     icons = []
     for index, (glyph, job, player, player_id) in enumerate(jobs):
-        current = active and player_id == run.active_player_id
+        current = player_id == state["active_player_id"]
         icons.append(
             dmc.Tooltip(
                 dmc.Text(
@@ -476,128 +435,148 @@ def show_party_progress(run_data, ticks, encounter):
                 label=f"{job} · {player}",
             )
         )
+    return {}, icons, 100 * completed / len(jobs), state["status"]
 
-    if active:
-        status = run.status
-    elif run.outcome is not None:
-        outcome = run.outcome
-        status = f"Analysis {'loaded' if outcome.reused else 'complete'} ({outcome.percentile:.1%} party percentile). ID: {outcome.analysis_id}"
-    elif run.fflogs_error is not None:
-        status = fflogs_error_message(run.fflogs_error)
-    else:
-        status = f"Party analysis failed. Check the server log and try again. Run: {run_data['run_id']}"
-    return {}, icons, 100 * completed / len(jobs), status, active, not active, active
+
+@callback(
+    Output("party-request", "data"),
+    Input("party-analyze-button", "n_clicks"),
+    Input("party-rebuild-id", "data"),
+)
+def request_party_run(n_clicks: int | None, rebuild_id: str | None):
+    """Trigger a background job on submission or when opening a flagged party."""
+    if not n_clicks and not rebuild_id:
+        raise PreventUpdate
+    return {"request_id": str(uuid4()), "rebuild_id": None if n_clicks else rebuild_id}
 
 
 @callback(
     Output("party-analysis-feedback", "children"),
     Output("party-run", "data"),
-    Output("party-progress-timer", "n_intervals"),
-    Output("party-progress-timer", "max_intervals"),
-    Input("party-analyze-button", "n_clicks"),
+    Input("party-request", "data"),
     State("party-loaded-encounter", "data"),
     State("party-fflogs-url", "value"),
     State("party-phase-select", "value"),
     State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "id"),
     State({"type": "party-stat", "player_id": ALL, "stat": ALL}, "value"),
-    State({"type": "party-build-status", "player_id": ALL}, "id"),
     State({"type": "party-build-status", "player_id": ALL}, "children"),
+    background=True,
+    progress=[
+        Output("party-progress", "style"),
+        Output("party-progress-jobs", "children"),
+        Output("party-progress-bar", "value"),
+        Output("party-progress-status", "children"),
+    ],
+    running=[
+        (Output("party-analyze-button", "disabled"), True, False),
+        (Output("party-inputs", "disableCollapse"), True, False),
+        (Output("party-fflogs-url", "disabled"), True, False),
+        (Output("party-fflogs-url-button", "disabled"), True, False),
+        (Output("party-fetch-gearsets", "disabled"), True, False),
+    ],
     prevent_initial_call=True,
 )
 def analyze_party(
-    n_clicks,
+    set_progress,
+    request,
     encounter,
     fflogs_url,
     phase,
     stat_ids,
     stats,
-    status_ids,
     statuses,
 ):
-    """Prepare the party, check prior results, and start a sequential analysis.
+    """Validate trusted inputs and execute a party job through Dash's background manager.
 
-    Parameters
-    ----------
-    n_clicks
-        Analyze button click count.
-    encounter
-        Browser encounter reference checked against the trusted server data.
-    fflogs_url
-        Currently submitted FFLogs report URL.
-    phase
-        Selected phase value, or zero for the entire fight.
-    stat_ids, stats
-        Pattern-matched stat input identifiers and corresponding entered values.
-    status_ids, statuses
-        Identifiers and readiness statuses for the rendered player builds.
-        Readiness statuses provide preliminary form feedback before validation.
-
-    Returns
-    -------
-    tuple
-        Submission feedback, progress store data, initial interval count and
-        maximum interval count, in callback order.
+    Saved rebuilds reload their existing analysis from the server. New submissions
+    validate the form and trusted encounter as usual. Progress is published using
+    Dash's background callback rather than an application-owned polling timer.
     """
-    unchanged = (no_update,) * 3
-    if not n_clicks:
-        return (no_update, *unchanged)
-    if not statuses or any(status != "Ready" for status in statuses):
-        return ("Complete all player builds before analyzing the party.", *unchanged)
-    try:
-        if not fflogs_url or not isinstance(encounter, dict):
-            raise EncounterPreparationError(unavailable=False)
-        trusted_encounter = prepare_encounter(fflogs_url, encounter)
-    except EncounterPreparationError:
-        return (
-            "Please resubmit the FFLogs URL; the encounter changed or is unavailable.",
-            *unchanged,
-        )
-    except sqlite3.Error:
-        logger.exception("Unable to load the party encounter")
-        return ("The encounter is unavailable. Please try again later.", *unchanged)
-    try:
-        prepared = prepare_party_analysis(trusted_encounter, phase, stat_ids, stats)
-    except PartyPreparationError as error:
-        if error.code is PartyPreparationErrorCode.PAYLOAD:
+    if not isinstance(request, dict):
+        raise PreventUpdate
+    rebuild_id = request.get("rebuild_id")
+    run_id = str(uuid4())
+    if rebuild_id is not None:
+        try:
+            if not isinstance(rebuild_id, str):
+                raise ValueError("Invalid saved party ID.")
+            saved = load_saved_party_analysis(rebuild_id)
+            if saved is None:
+                raise ValueError("Saved party no longer exists.")
+            prepared = saved.prepared
+        except Exception:
+            logger.exception("Unable to prepare saved party for rebuilding")
+            return "The saved party is unavailable. Please try again later.", None
+    else:
+        if not statuses or any(status != "Ready" for status in statuses):
+            return "Complete all player builds before analyzing the party.", None
+        try:
+            if not fflogs_url or not isinstance(encounter, dict):
+                raise EncounterPreparationError(unavailable=False)
+            trusted_encounter = prepare_encounter(fflogs_url, encounter)
+        except EncounterPreparationError:
             return (
-                "The party builds are unavailable. Reload the encounter and try again.",
-                *unchanged,
+                "Please resubmit the FFLogs URL; the encounter changed or is unavailable.",
+                None,
             )
-        return (
-            "The party encounter or builds are invalid. Review the log and player stats.",
-            *unchanged,
+        except sqlite3.Error:
+            logger.exception("Unable to load the party encounter")
+            return "The encounter is unavailable. Please try again later.", None
+        try:
+            prepared = prepare_party_analysis(trusted_encounter, phase, stat_ids, stats)
+        except PartyPreparationError as error:
+            if error.code is PartyPreparationErrorCode.PAYLOAD:
+                return (
+                    "The party builds are unavailable. Reload the encounter and try again.",
+                    None,
+                )
+            return (
+                "The party encounter or builds are invalid. Review the log and player stats.",
+                None,
+            )
+
+    run_data = _party_run_data(prepared, encounter, run_id)
+    state: dict[str, Any] = {
+        **run_data,
+        "completed": 0,
+        "status": "Waiting to analyze party",
+        "active_player_id": None,
+    }
+
+    def progress(completed: int, status: str, active_player_id: int | None) -> None:
+        """Publish component properties directly through Dash's progress outputs."""
+        state.update(
+            completed=completed, status=status, active_player_id=active_player_id
         )
+        set_progress(show_party_progress(state, encounter))
+
     try:
-        prior = find_prior_party_analyses(prepared)
-    except sqlite3.Error:
-        logger.exception("Unable to look up prior party analyses")
-        return (
-            "Previous analyses are unavailable. Please try again later.",
-            *unchanged,
+        outcome = run_serial_party_analysis(
+            prepared, progress, run_id=run_id, saved_analysis_id=rebuild_id
         )
-    run_id = start_party_run(prepared, prior)
-    return "", _party_run_data(prepared, encounter, run_id), 0, -1
+    except FFLogsError as error:
+        state.update(status=fflogs_error_message(error), active_player_id=None)
+    except Exception:
+        logger.exception("Unable to run party analysis %s", run_id)
+        state.update(
+            status=f"Party analysis failed. Check the server log and try again. Run: {run_id}",
+            active_player_id=None,
+        )
+    else:
+        action = "loaded" if outcome.reused else "complete"
+        state.update(
+            completed=len(prepared.players),
+            status=f"Analysis {action} ({outcome.percentile:.1%} party percentile). ID: {outcome.analysis_id}",
+            active_player_id=None,
+            analysis_id=outcome.analysis_id,
+        )
+    return "", state
 
 
 def _party_run_data(
     prepared: PreparedPartyAnalysis, encounter: dict[str, Any], run_id: str
 ) -> dict[str, object]:
-    """Create browser progress state from a prepared roster and run ID.
-
-    Parameters
-    ----------
-    prepared
-        Validated roster to display.
-    encounter
-        Browser store for the encounter associated with the run.
-    run_id
-        Server-side progress identifier.
-
-    Returns
-    -------
-    dict
-        Progress store payload.
-    """
+    """Create browser progress metadata from a trusted roster and execution ID."""
     jobs = [
         (
             JOB_SPECS[entry.player.job].icon_glyph,
@@ -615,7 +594,6 @@ def _party_run_data(
     Output("party-results", "children"),
     Output("party-inputs", "value"),
     Output("analysis-history-v2", "data", allow_duplicate=True),
-    Input("party-progress-timer", "disabled"),
     Input("party-run", "data"),
     State("party-loaded-encounter", "data"),
     State("url", "pathname"),
@@ -624,7 +602,6 @@ def _party_run_data(
     prevent_initial_call=True,
 )
 def open_completed_party(
-    disabled: bool,
     run_data: dict[str, Any] | None,
     encounter: dict[str, Any] | None,
     pathname: str | None,
@@ -635,8 +612,6 @@ def open_completed_party(
 
     Parameters
     ----------
-    disabled
-        Whether progress polling has stopped.
     run_data
         Browser progress store for the submitted run.
     encounter
@@ -652,12 +627,11 @@ def open_completed_party(
     tuple
         Saved result path, refreshed results card, input panel state and history.
     """
-    if not disabled or not run_data or run_data["encounter"] != encounter:
+    if not run_data or run_data["encounter"] != encounter:
         raise PreventUpdate
-    run = get_party_run(run_data["run_id"])
-    if run is None or run.outcome is None:
+    analysis_id = run_data.get("analysis_id")
+    if not isinstance(analysis_id, str):
         raise PreventUpdate
-    analysis_id = run.outcome.analysis_id
     target = f"/party_analysis/{analysis_id}"
     history = no_update
     try:

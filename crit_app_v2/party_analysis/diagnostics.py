@@ -2,8 +2,10 @@
 
 import json
 import logging
+import os
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from math import sqrt
 from pathlib import Path
 
@@ -75,6 +77,8 @@ class PartyDiagnostics:
                 {
                     "event": "party_analysis",
                     "stage": stage,
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "pid": os.getpid(),
                     "run_id": self.run_id,
                     "party_analysis_id": self.party_analysis_id,
                     "report_id": self.report_id,

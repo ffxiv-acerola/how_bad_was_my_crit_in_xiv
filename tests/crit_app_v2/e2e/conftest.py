@@ -39,6 +39,7 @@ def browser_server(tmp_path):
             "FFLOGS_TOKEN": "browser-test-token",
             "DB_URI": str(tmp_path / "reports.db"),
             "BLOB_URI": str(tmp_path / "blobs"),
+            "DASH_CACHE_DIR": str(tmp_path / "dash-cache"),
             "DASH_DEBUG": "false",
             "PYTHON_DOTENV_DISABLED": "1",
             "BROWSER_TEST_PORT_FILE": str(port_file),
