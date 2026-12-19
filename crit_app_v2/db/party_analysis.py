@@ -1,9 +1,82 @@
 """Database queries and updates for party analyses."""
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, ClassVar
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from crit_app_v2.db.connection import get_connection
+
+
+class PartyReportRecord(BaseModel):
+    """A saved party identity and its linked player analyses."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
+
+    party_analysis_id: str
+    report_id: str
+    fight_id: int
+    phase_id: int
+    redo_analysis_flag: bool
+    player_analysis_ids: tuple[str, ...] = Field(min_length=4, max_length=8)
+
+    @field_validator("player_analysis_ids")
+    @classmethod
+    def validate_members(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        """Require unambiguous saved player IDs.
+
+        Parameters
+        ----------
+        value
+            Linked player analysis IDs.
+
+        Returns
+        -------
+        tuple[str, ...]
+            Unique linked IDs in the original order.
+
+        Raises
+        ------
+        ValueError
+            If a player analysis ID appears more than once.
+        """
+        if len(set(value)) != len(value):
+            raise ValueError("Party report has duplicate player analyses.")
+        return value
+
+
+def load_party_report(analysis_id: str) -> PartyReportRecord | None:
+    """Read a saved party record and its ordered player IDs.
+
+    Parameters
+    ----------
+    analysis_id
+        Canonical party analysis ID.
+
+    Returns
+    -------
+    PartyReportRecord or None
+        Saved party identity, redo flag and linked players, or None if unknown.
+    """
+    with get_connection() as con:
+        row = con.execute(
+            """SELECT party_analysis_id, report_id, fight_id, phase_id, redo_analysis_flag,
+                      analysis_id_1, analysis_id_2, analysis_id_3, analysis_id_4,
+                      analysis_id_5, analysis_id_6, analysis_id_7, analysis_id_8
+               FROM party_report WHERE party_analysis_id = ?""",
+            (analysis_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    party_id, report_id, fight_id, phase_id, redo, *members = row
+    return PartyReportRecord(
+        party_analysis_id=party_id,
+        report_id=report_id,
+        fight_id=fight_id,
+        phase_id=phase_id,
+        redo_analysis_flag=redo,
+        player_analysis_ids=tuple(member for member in members if member is not None),
+    )
 
 
 def save_party_report(

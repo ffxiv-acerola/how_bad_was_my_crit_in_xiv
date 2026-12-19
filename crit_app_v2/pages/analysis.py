@@ -250,7 +250,12 @@ def update_analysis_share_link(
             parsed.scheme not in {"http", "https"}
             or not parsed.hostname
             or parsed.username is not None
-            or not parsed.path.endswith(f"/analysis/{component_id['analysis_id']}")
+            or not parsed.path.endswith(
+                (
+                    f"/analysis/{component_id['analysis_id']}",
+                    f"/party_analysis/{component_id['analysis_id']}",
+                )
+            )
         ):
             return "", True
     except ValueError:

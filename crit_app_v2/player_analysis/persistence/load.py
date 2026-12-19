@@ -88,6 +88,16 @@ def prepare_saved_player_analysis(
 ) -> PreparedPlayerAnalysis:
     """Reconstruct validated analysis inputs from a report and its stored roster.
 
+    Parameters
+    ----------
+    record
+        Saved player analysis record.
+
+    Returns
+    -------
+    PreparedPlayerAnalysis
+        Validated encounter and player inputs.
+
     Raises
     ------
     ValueError
@@ -96,6 +106,39 @@ def prepare_saved_player_analysis(
     encounter = load_encounter(record.report_id, record.fight_id)
     if encounter is None:
         raise ValueError("The saved encounter is unavailable.")
+    spec = get_encounter_spec(encounter.encounter_id)
+    if spec is None:
+        raise ValueError("The saved encounter is not supported.")
+    return PreparedPlayerAnalysis(
+        encounter=encounter,
+        player_input=prepare_saved_player_input(record, encounter),
+        phase_id=record.phase_id,
+        encounter_level=spec.level,
+    )
+
+
+def prepare_saved_player_input(
+    record: PlayerAnalysisRecord, encounter: Encounter
+) -> PlayerAnalysisInput:
+    """Reconstruct a saved player's validated build from trusted encounter data.
+
+    Parameters
+    ----------
+    record
+        Saved player analysis record for this encounter.
+    encounter
+        Trusted encounter roster corresponding to the report and fight.
+
+    Returns
+    -------
+    PlayerAnalysisInput
+        Matched player and validated build, including its saved party bonus.
+
+    Raises
+    ------
+    ValueError
+        If the saved player is missing or ambiguous in the roster.
+    """
     matches = [
         player
         for player in encounter.players
@@ -107,9 +150,6 @@ def prepare_saved_player_analysis(
             "The saved player is missing or ambiguous in the encounter roster."
         )
     player = matches[0]
-    spec = get_encounter_spec(encounter.encounter_id)
-    if spec is None:
-        raise ValueError("The saved encounter is not supported.")
     stats = PlayerAnalysisStats.model_validate(
         {
             "job": player.job,
@@ -130,12 +170,7 @@ def prepare_saved_player_analysis(
             },
         }
     )
-    return PreparedPlayerAnalysis(
-        encounter=encounter,
-        player_input=PlayerAnalysisInput(player=player, stats=stats),
-        phase_id=record.phase_id,
-        encounter_level=spec.level,
-    )
+    return PlayerAnalysisInput(player=player, stats=stats)
 
 
 def _log_recompute_error(
@@ -177,12 +212,22 @@ def _log_recompute_error(
     return True
 
 
-def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
+def load_saved_player_analysis(
+    analysis_id: str, *, allow_recompute: bool = True
+) -> SavedPlayerAnalysis | None:
     """Load an analysis, rebuilding only flagged blobs under the same ID.
 
     A flag is cleared only after its blob is successfully replaced. When both
     flags are set, the distribution uses the newly rebuilt rotation. Flagged
     blobs are never read, so legacy formats do not require deserialization.
+
+    Parameters
+    ----------
+    analysis_id
+        Canonical saved player analysis ID.
+    allow_recompute
+        Whether flagged player results may be rebuilt. Disable this when
+        displaying a party member, since the party owns recomputation.
 
     Returns
     -------
@@ -197,6 +242,8 @@ def load_saved_player_analysis(analysis_id: str) -> SavedPlayerAnalysis | None:
     record = load_player_analysis_record(analysis_id)
     if record is None:
         return None
+    if not allow_recompute and (record.redo_rotation_flag or record.redo_dps_pdf_flag):
+        raise SavedPlayerAnalysisError(logged=False)
     prepared = prepare_saved_player_analysis(record)
     try:
         if record.redo_rotation_flag:

@@ -153,6 +153,8 @@ def quick_build_columns(*, editable: bool = True) -> list[dash_table.DataTable.C
 def quick_build_input(
     encounter: Encounter | None = None,
     builds: Mapping[int, Mapping[Stats, int]] | None = None,
+    *,
+    run_data: dict[str, object] | None = None,
 ) -> dmc.Box:
     """Create the editable gearset grid and render builds for a loaded encounter.
 
@@ -162,6 +164,8 @@ def quick_build_input(
         Loaded encounter containing the party roster, if available.
     builds
         Optional prefilled stats keyed by player ID and stat enum.
+    run_data
+        Initial progress state when a saved party is being rebuilt.
 
     Returns
     -------
@@ -294,11 +298,11 @@ def quick_build_input(
                                 justify="space-between",
                                 align="center",
                             ),
-                            dcc.Store(id="party-run"),
+                            dcc.Store(id="party-run", data=run_data),
                             dcc.Interval(
                                 id="party-progress-timer",
                                 interval=1000,
-                                max_intervals=0,
+                                max_intervals=-1 if run_data else 0,
                             ),
                             dmc.Box(
                                 party_build_accordion(encounter, builds)

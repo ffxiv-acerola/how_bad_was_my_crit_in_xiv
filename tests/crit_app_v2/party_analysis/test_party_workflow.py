@@ -307,3 +307,64 @@ def test_party_run_worker_queues_and_coalesces(prepared_party, monkeypatch):
     assert execution_order == [0, 2]
     assert runs.get_party_run(first_id).outcome is not None
     assert runs.get_party_run(second_id).outcome is not None
+
+
+def test_saved_party_loads_and_validates_member_selection(prepared_party, stub_calculations, monkeypatch, tmp_path):
+    """Load the current result and only its linked members without recomputation."""
+    from crit_app_v2.party_analysis import load as party_load
+    from crit_app_v2.player_analysis.persistence import load as player_load
+
+    outcome = workflow.run_party_analysis(
+        prepared_party, find_prior_party_analyses(prepared_party), lambda *_: None, run_id="display"
+    )
+    monkeypatch.setattr(
+        party_load, "load_party_analysis_blob", partial(analysis_blobs.load_party_analysis_blob, blob_uri=tmp_path)
+    )
+    monkeypatch.setattr(
+        player_load, "load_rotation_blob", partial(analysis_blobs.load_rotation_blob, blob_uri=tmp_path)
+    )
+    monkeypatch.setattr(
+        player_load, "load_distribution_blob", partial(analysis_blobs.load_distribution_blob, blob_uri=tmp_path)
+    )
+    stub_calculations.clear()
+    assert party_load.load_saved_party_analysis("unknown") is None
+    saved = party_load.load_saved_party_analysis(outcome.analysis_id)
+    assert saved.prepared.encounter.encounter_id == prepared_party.encounter.encounter_id
+    assert saved.prepared.phase_id == prepared_party.phase_id
+    assert {entry.player.player_id: entry.stats for entry in saved.prepared.players} == {
+        entry.player.player_id: entry.stats for entry in prepared_party.players
+    }
+    assert saved.result.percentile == pytest.approx(outcome.percentile)
+    player_id = saved.prior.players[1].analysis_id
+    member = party_load.load_saved_party_member(outcome.analysis_id, player_id)
+    assert member.encounter_selection.player.player_id == 1
+    with pytest.raises(ValueError, match="does not belong"):
+        party_load.load_saved_party_member(outcome.analysis_id, "unknown")
+    assert not stub_calculations
+    flag_player_recompute(player_id)
+    monkeypatch.setattr(
+        party_load, "load_party_analysis_blob", lambda *_: pytest.fail("Stale party blobs must not be loaded")
+    )
+    stale = party_load.load_saved_party_analysis(outcome.analysis_id)
+    assert stale.result is None
+    assert stale.prior.players[1].needs_recompute
+    with pytest.raises(ValueError, match="does not belong"):
+        party_load.load_saved_party_member(outcome.analysis_id, player_id)
+
+
+def test_saved_party_missing_blob_schedules_rebuild(prepared_party, stub_calculations, monkeypatch):
+    """A missing party blob requests rebuilding under the existing party ID."""
+    from crit_app_v2.party_analysis import load as party_load
+
+    outcome = workflow.run_party_analysis(
+        prepared_party, find_prior_party_analyses(prepared_party), lambda *_: None, run_id="display"
+    )
+
+    def missing(_):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(party_load, "load_party_analysis_blob", missing)
+    saved = party_load.load_saved_party_analysis(outcome.analysis_id)
+    assert saved.result is None
+    assert saved.prior.needs_recompute
+    assert saved.prior.party_analysis_id == outcome.analysis_id

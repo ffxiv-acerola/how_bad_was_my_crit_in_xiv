@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+from typing import Any
 
 import dash
 import dash_mantine_components as dmc
@@ -14,6 +15,7 @@ from dash import (
     callback,
     no_update,
 )
+from dash.exceptions import PreventUpdate
 from pydantic import ValidationError
 
 from crit_app_v2.build_providers import validate_job_stats_form
@@ -32,6 +34,12 @@ from crit_app_v2.fflogs_encounters.errors import FFLogsError
 from crit_app_v2.fflogs_encounters.models import Encounter
 from crit_app_v2.game_data import JOB_SPECS, Role, Stats
 from crit_app_v2.game_data.encounters import is_party_analyzeable
+from crit_app_v2.game_data.roles import required_stats
+from crit_app_v2.party_analysis.load import (
+    load_saved_party_analysis,
+    load_saved_party_member,
+)
+from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
 from crit_app_v2.party_analysis.preparation import (
     PartyPreparationError,
     PartyPreparationErrorCode,
@@ -53,8 +61,15 @@ from crit_app_v2.ui.party_builds import (
     quick_build_columns,
     quick_build_rows,
 )
+from crit_app_v2.ui.party_results import party_result_card
+from crit_app_v2.ui.player_results import player_result_tabs
 
-dash.register_page(__name__, path="/party_analysis", name="Party Analysis")
+dash.register_page(
+    __name__,
+    path="/party_analysis",
+    path_template="/party_analysis/<analysis_id>",
+    name="Party Analysis",
+)
 logger = logging.getLogger(__name__)
 
 # Reproducible local input for working on the party analysis pipeline.
@@ -81,8 +96,68 @@ _DEV_BUILD_VALUES = {
 }
 
 
-def layout() -> dmc.Container:
-    """Render the party form with a saved example when running in debug mode."""
+def layout(analysis_id: str | None = None, **_kwargs: object) -> dmc.Container:
+    """Render the party form or a saved party with its original inputs."""
+    if analysis_id is not None:
+        try:
+            saved = load_saved_party_analysis(analysis_id)
+            if saved is None:
+                return dmc.Container(
+                    dmc.Stack(
+                        [
+                            dmc.Title("404 Not Found"),
+                            dmc.Text("This party analysis link does not exist."),
+                            dmc.Anchor("New party analysis", href="/party_analysis"),
+                        ]
+                    ),
+                    size="xl",
+                    py="xl",
+                )
+            prepared = saved.prepared
+            builds = {
+                entry.player.player_id: {
+                    stat: getattr(entry.stats.build.stats, stat.value)
+                    for stat in required_stats(entry.player.role)
+                }
+                for entry in prepared.players
+            }
+            run_data = None
+            if saved.result is None:
+                run_id = start_party_run(prepared, saved.prior)
+                run_data = _party_run_data(
+                    prepared, encounter_to_store(prepared.encounter), run_id
+                )
+            return dmc.Container(
+                dmc.Stack(
+                    [
+                        party_fflogs_encounter_card(
+                            prepared.encounter,
+                            builds,
+                            phase_id=prepared.phase_id,
+                            run_data=run_data,
+                        ),
+                        dmc.Box(
+                            party_result_card(saved)
+                            if saved.result is not None
+                            else None,
+                            id="party-results",
+                        ),
+                    ]
+                ),
+                size="xl",
+                py="xl",
+            )
+        except Exception:
+            logger.exception("Unable to load party analysis %s", analysis_id)
+            return dmc.Container(
+                dmc.Alert(
+                    "Unable to load this party analysis. Please try again later.",
+                    title="Analysis unavailable",
+                    color="red",
+                ),
+                size="xl",
+                py="xl",
+            )
     encounter = None
     if DEBUG:
         try:
@@ -98,7 +173,14 @@ def layout() -> dmc.Container:
         else None
     )
     return dmc.Container(
-        party_fflogs_encounter_card(encounter, builds), size="xl", py="xl"
+        dmc.Stack(
+            [
+                party_fflogs_encounter_card(encounter, builds),
+                dmc.Box(id="party-results"),
+            ]
+        ),
+        size="xl",
+        py="xl",
     )
 
 
@@ -511,6 +593,29 @@ def analyze_party(
             "Previous analyses are unavailable. Please try again later.",
             *unchanged,
         )
+    run_id = start_party_run(prepared, prior)
+    return "", _party_run_data(prepared, encounter, run_id), 0, -1
+
+
+def _party_run_data(
+    prepared: PreparedPartyAnalysis, encounter: dict[str, Any], run_id: str
+) -> dict[str, object]:
+    """Create browser progress state from a prepared roster and run ID.
+
+    Parameters
+    ----------
+    prepared
+        Validated roster to display.
+    encounter
+        Browser store for the encounter associated with the run.
+    run_id
+        Server-side progress identifier.
+
+    Returns
+    -------
+    dict
+        Progress store payload.
+    """
     jobs = [
         (
             JOB_SPECS[entry.player.job].icon_glyph,
@@ -520,5 +625,91 @@ def analyze_party(
         )
         for entry in prepared.players
     ]
-    run_id = start_party_run(prepared, prior)
-    return "", {"encounter": encounter, "jobs": jobs, "run_id": run_id}, 0, -1
+    return {"encounter": encounter, "jobs": jobs, "run_id": run_id}
+
+
+@callback(
+    Output("url", "pathname", allow_duplicate=True),
+    Output("party-results", "children"),
+    Input("party-progress-timer", "disabled"),
+    Input("party-run", "data"),
+    State("party-loaded-encounter", "data"),
+    State("url", "pathname"),
+    prevent_initial_call=True,
+)
+def open_completed_party(
+    disabled: bool,
+    run_data: dict[str, Any] | None,
+    encounter: dict[str, Any] | None,
+    pathname: str | None,
+):
+    """Open the saved party after a successful run or refresh its current page.
+
+    Parameters
+    ----------
+    disabled
+        Whether progress polling has stopped.
+    run_data
+        Browser progress store for the submitted run.
+    encounter
+        Currently displayed encounter.
+    pathname
+        Current page path.
+
+    Returns
+    -------
+    tuple
+        Saved result path and optional refreshed results card.
+    """
+    if not disabled or not run_data or run_data["encounter"] != encounter:
+        raise PreventUpdate
+    run = get_party_run(run_data["run_id"])
+    if run is None or run.outcome is None:
+        raise PreventUpdate
+    analysis_id = run.outcome.analysis_id
+    target = f"/party_analysis/{analysis_id}"
+    if pathname != target:
+        return target, no_update
+    try:
+        saved = load_saved_party_analysis(analysis_id)
+        if saved is not None and saved.result is not None:
+            return no_update, party_result_card(saved)
+    except Exception:
+        logger.exception("Unable to display completed party %s", analysis_id)
+    return no_update, dmc.Alert(
+        "Unable to display party results. Reload this analysis to try again.",
+        color="red",
+    )
+
+
+@callback(
+    Output({"type": "party-member-results", "analysis_id": MATCH}, "children"),
+    Output({"type": "party-member-link", "analysis_id": MATCH}, "href"),
+    Input({"type": "party-result-player", "analysis_id": MATCH}, "value"),
+    State({"type": "party-result-player", "analysis_id": MATCH}, "id"),
+)
+def show_party_member(player_analysis_id: str | None, selector_id: dict[str, str]):
+    """Load and display the selected linked player's saved analysis.
+
+    Parameters
+    ----------
+    player_analysis_id
+        Selected member's analysis ID.
+    selector_id
+        Pattern ID containing the parent party analysis ID.
+
+    Returns
+    -------
+    tuple
+        Player result tabs and the member's standalone analysis link.
+    """
+    if not player_analysis_id:
+        raise PreventUpdate
+    try:
+        saved = load_saved_party_member(selector_id["analysis_id"], player_analysis_id)
+        return player_result_tabs(saved), f"/analysis/{player_analysis_id}"
+    except Exception:
+        logger.exception("Unable to display selected party member")
+        return dmc.Alert(
+            "Unable to display this player's results.", color="red"
+        ), no_update

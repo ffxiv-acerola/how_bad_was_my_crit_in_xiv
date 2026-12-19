@@ -93,8 +93,28 @@ def _player_radio(player: EncounterPlayer, selected_role: Role) -> dmc.Radio:
 def party_fflogs_encounter_card(
     encounter: Encounter | None = None,
     builds: Mapping[int, Mapping[Stats, int]] | None = None,
+    *,
+    phase_id: int = 0,
+    run_data: dict[str, object] | None = None,
 ) -> dmc.Paper:
-    """Create the party analysis introduction, encounter form, and build sections."""
+    """Create the party analysis introduction, encounter form, and build sections.
+
+    Parameters
+    ----------
+    encounter
+        Optional trusted encounter to prefill.
+    builds
+        Optional saved player stats keyed by player ID and stat.
+    phase_id
+        Previously selected phase, or zero for the entire fight.
+    run_data
+        Initial progress state for a scheduled party rebuild.
+
+    Returns
+    -------
+    dmc.Paper
+        Party encounter and build-entry form.
+    """
     phase_data, phase_value, phase_style = (
         phase_select_state(encounter)
         if encounter is not None
@@ -155,7 +175,9 @@ def party_fflogs_encounter_card(
                             id="party-phase-select",
                             label="Phase",
                             data=phase_data,
-                            value=phase_value,
+                            value=str(phase_id)
+                            if encounter is not None
+                            else phase_value,
                             allowDeselect=False,
                             w={"base": "100%", "md": "50%"},
                             style=phase_style,
@@ -163,7 +185,7 @@ def party_fflogs_encounter_card(
                     ],
                     gap="md",
                 ),
-                quick_build_input(encounter, builds),
+                quick_build_input(encounter, builds, run_data=run_data),
             ],
             gap="xl",
         ),

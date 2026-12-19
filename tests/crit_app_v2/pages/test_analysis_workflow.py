@@ -407,14 +407,15 @@ def test_result_interpretation_opens_on_click() -> None:
         open_result_interpretation(0)
 
 
-def test_share_link_uses_current_origin_and_drops_query_and_fragment() -> None:
+@pytest.mark.parametrize("path", ["analysis", "party_analysis"], ids=["player", "party"])
+def test_share_link_uses_current_origin_and_drops_query_and_fragment(path) -> None:
     """Copy the saved analysis URL on the current deployment, including its prefix."""
     result = update_analysis_share_link(
-        "https://example.test/prefix/analysis/saved-id?foo=1#section",
+        f"https://example.test/prefix/{path}/saved-id?foo=1#section",
         {"type": "analysis-copy", "analysis_id": "saved-id"},
     )
     assert result == (
-        "https://example.test/prefix/analysis/saved-id",
+        f"https://example.test/prefix/{path}/saved-id",
         False,
     )
 
