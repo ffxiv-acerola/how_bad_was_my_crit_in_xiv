@@ -15,7 +15,7 @@ from crit_app_v2.player_analysis.calculation.dps_distribution import (
     JobAnalysisResult,
 )
 
-FOURIER_REGULARIZATION = 1e-8
+FOURIER_REGULARIZATION = 1e-6
 _MASS_WARNING_THRESHOLD = 1e-6
 _MASS_ERROR_THRESHOLD = 1e-3
 logger = getLogger(__name__)
