@@ -41,7 +41,6 @@ def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected, mo
         "find_prior_party_analyses",
         lambda _: SimpleNamespace(party_analysis_id="saved", needs_recompute=False, players={}),
     )
-    monkeypatch.setattr(party_analysis, "DEBUG", False)
     monkeypatch.setattr(party_analysis, "start_party_run", lambda *_: "run-id")
     result, preview, ticks, max_ticks = party_analysis.analyze_party(
         n_clicks=clicks,
@@ -185,8 +184,8 @@ def test_party_progress_advances_by_player(tick, percent, label, running, monkey
     assert [index for index, icon in enumerate(icons) if icon.children.bg == "teal.9"] == ([tick] if running else [])
 
 
-def test_debug_submission_uses_normal_prior_lookup_and_progress(monkeypatch):
-    """Debug mode follows the same prepared analysis workflow as production."""
+def test_submission_uses_prior_lookup_and_progress(monkeypatch):
+    """A prepared submission looks up prior analyses and starts progress."""
     player = SimpleNamespace(job=Job.WARRIOR, player_name="Test player", player_id=1)
     prepared = SimpleNamespace(players=[SimpleNamespace(player=player)])
 
@@ -196,7 +195,6 @@ def test_debug_submission_uses_normal_prior_lookup_and_progress(monkeypatch):
 
     calls = []
 
-    monkeypatch.setattr(party_analysis, "DEBUG", True)
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
     monkeypatch.setattr(party_analysis, "prepare_party_analysis", lambda *_: prepared)
     monkeypatch.setattr(party_analysis, "find_prior_party_analyses", lookup)

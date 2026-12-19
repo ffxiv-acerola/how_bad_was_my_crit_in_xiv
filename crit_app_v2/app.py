@@ -33,6 +33,7 @@ app = dash.Dash(
 )
 
 app.title = "How bad was my crit in FFXIV?"
+app._favicon = "crit_app/assets/favicon.ico"
 server = cast(Flask, app.server)
 
 
