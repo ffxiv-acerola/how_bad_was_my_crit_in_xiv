@@ -65,8 +65,9 @@ class TestHistoryRecord:
         [
             {"hierarchy": Hierarchy.PARENT},
             {"hierarchy_id": "other"},
+            {"party_size": 8},
         ],
-        ids=["hierarchy", "hierarchy-id"],
+        ids=["hierarchy", "hierarchy-id", "party-size"],
     )
     def test_player_analysis_rejects_hierarchy(self, overrides):
         """A player analysis cannot carry party hierarchy information."""
@@ -77,6 +78,11 @@ class TestHistoryRecord:
         """A party analysis may be a parent or child."""
         record = _record(scope=AnalysisScope.PARTY, hierarchy=Hierarchy.CHILD)
         assert record.hierarchy is Hierarchy.CHILD
+
+    def test_child_cannot_have_party_size(self):
+        """Only a party's own result has a party size."""
+        with pytest.raises(ValidationError):
+            _record(scope=AnalysisScope.PARTY, hierarchy=Hierarchy.CHILD, party_size=8)
 
     @pytest.mark.parametrize("percentile", [-0.01, 1.01], ids=["below", "above"])
     def test_percentile_must_be_a_fraction(self, percentile):
@@ -116,6 +122,18 @@ class TestHistoryLibrary:
         parent = _record("a", scope=AnalysisScope.PARTY, hierarchy=Hierarchy.PARENT)
         child = _record("a", scope=AnalysisScope.PARTY, hierarchy=Hierarchy.CHILD)
         assert len(HistoryLibrary(records=(parent,)).upsert(child).records) == 2
+
+    def test_legacy_parent_and_current_party_share_identity(self):
+        """A legacy parent record and its replacement merge into a single party."""
+        old = _record("a", scope=AnalysisScope.PARTY, hierarchy=Hierarchy.PARENT)
+        current = _record("a", scope=AnalysisScope.PARTY, party_size=8)
+        assert HistoryLibrary(records=(current,)).merge(HistoryLibrary(records=(old,))).records == (current,)
+
+    def test_legacy_child_in_different_parties_has_distinct_identity(self):
+        """Reused player results can belong to different legacy party records."""
+        child = _record("a", scope=AnalysisScope.PARTY, hierarchy=Hierarchy.CHILD, hierarchy_id="first")
+        other = child.model_copy(update={"hierarchy_id": "second"})
+        assert len(HistoryLibrary(records=(child,)).upsert(other).records) == 2
 
     def test_merge_prefers_own_record_and_keeps_others(self):
         """The receiving library wins conflicts and gains the other's extras."""

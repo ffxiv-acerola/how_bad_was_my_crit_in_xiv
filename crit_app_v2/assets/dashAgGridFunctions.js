@@ -1,5 +1,8 @@
 var dagfuncs = (window.dashAgGridFunctions = window.dashAgGridFunctions || {});
 
+dagfuncs.compareHistoryPlayers = (_a, _b, nodeA, nodeB) =>
+    nodeA.data.player.localeCompare(nodeB.data.player);
+
 dagfuncs.mantineQuartz = (theme, agGrid) =>
     theme
         .withPart(agGrid.createPart(agGrid.colorSchemeVariable))

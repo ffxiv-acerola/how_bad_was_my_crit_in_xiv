@@ -47,6 +47,8 @@ class HistoryRecord(BaseModel):
         Party-analysis relationship, ``None`` for player analyses.
     hierarchy_id
         Identifier of the related party analysis, if any.
+    party_size
+        Number of players in a completed party, if recorded.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -62,20 +64,27 @@ class HistoryRecord(BaseModel):
     percentile: float = Field(ge=0, le=1, allow_inf_nan=False)
     hierarchy: Hierarchy | None = None
     hierarchy_id: str | None = None
+    party_size: int | None = Field(default=None, ge=4, le=8)
 
     @model_validator(mode="after")
-    def _player_analyses_have_no_hierarchy(self) -> "HistoryRecord":
-        """Reject hierarchy information on player analyses."""
+    def _validate_party_metadata(self) -> "HistoryRecord":
+        """Limit party metadata to the appropriate history records."""
         if self.scope is AnalysisScope.PLAYER and (
-            self.hierarchy is not None or self.hierarchy_id is not None
+            self.hierarchy is not None
+            or self.hierarchy_id is not None
+            or self.party_size is not None
         ):
-            raise ValueError("Player analyses cannot have a hierarchy.")
+            raise ValueError("Player analyses cannot have party metadata.")
+        if self.hierarchy is Hierarchy.CHILD and self.party_size is not None:
+            raise ValueError("Only a party analysis can have a party size.")
         return self
 
     @property
-    def key(self) -> tuple[str, Hierarchy | None]:
+    def key(self) -> tuple[str, AnalysisScope, str | None]:
         """Identity used to replace a record when an analysis is re-recorded."""
-        return (self.analysis_id, self.hierarchy)
+        if self.hierarchy is Hierarchy.CHILD:
+            return (self.analysis_id, self.scope, self.hierarchy_id or "")
+        return (self.analysis_id, self.scope, None)
 
 
 class HistoryLibrary(BaseModel):
@@ -87,7 +96,7 @@ class HistoryLibrary(BaseModel):
 
     @model_validator(mode="after")
     def _keys_are_unique(self) -> "HistoryLibrary":
-        """Reject duplicate ``(analysis_id, hierarchy)`` keys."""
+        """Reject duplicate analysis identities, including legacy parent records."""
         keys = [record.key for record in self.records]
         if len(keys) != len(set(keys)):
             raise ValueError("History records must have unique keys.")

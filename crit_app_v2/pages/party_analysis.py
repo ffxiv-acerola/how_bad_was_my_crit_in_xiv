@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+from datetime import datetime
 from typing import Any
 
 import dash
@@ -18,6 +19,12 @@ from dash import (
 from dash.exceptions import PreventUpdate
 from pydantic import ValidationError
 
+from crit_app_v2.analysis_history import (
+    history_from_storage,
+    history_to_storage,
+    read_legacy_history,
+)
+from crit_app_v2.analysis_history.party_records import build_party_history_record
 from crit_app_v2.build_providers import validate_job_stats_form
 from crit_app_v2.build_providers.party_builds import (
     PartyBuildIssueKind,
@@ -643,10 +650,13 @@ def _party_run_data(
     Output("url", "pathname", allow_duplicate=True),
     Output("party-results", "children"),
     Output("party-inputs", "value"),
+    Output("analysis-history-v2", "data", allow_duplicate=True),
     Input("party-progress-timer", "disabled"),
     Input("party-run", "data"),
     State("party-loaded-encounter", "data"),
     State("url", "pathname"),
+    State("analysis-history-v2", "data"),
+    State("analysis-history", "data"),
     prevent_initial_call=True,
 )
 def open_completed_party(
@@ -654,6 +664,8 @@ def open_completed_party(
     run_data: dict[str, Any] | None,
     encounter: dict[str, Any] | None,
     pathname: str | None,
+    history_data: object = None,
+    legacy_history_data: object = None,
 ):
     """Open the saved party after a successful run or refresh its current page.
 
@@ -667,11 +679,14 @@ def open_completed_party(
         Currently displayed encounter.
     pathname
         Current page path.
+    history_data, legacy_history_data
+        Browser history stores used to record the completed result and retain
+        its original analysis time.
 
     Returns
     -------
     tuple
-        Saved result path, optional refreshed results card and input panel state.
+        Saved result path, refreshed results card, input panel state and history.
     """
     if not disabled or not run_data or run_data["encounter"] != encounter:
         raise PreventUpdate
@@ -680,14 +695,33 @@ def open_completed_party(
         raise PreventUpdate
     analysis_id = run.outcome.analysis_id
     target = f"/party_analysis/{analysis_id}"
-    if pathname != target:
-        return target, no_update, no_update
+    history = no_update
     try:
         saved = load_saved_party_analysis(analysis_id)
         if saved is not None and saved.result is not None:
-            return no_update, party_result_card(saved), None
+            try:
+                record = build_party_history_record(saved, datetime.now())
+                legacy = read_legacy_history(legacy_history_data).library
+                previous = next(
+                    (item for item in legacy.records if item.key == record.key), None
+                )
+                if previous is not None:
+                    record = record.model_copy(
+                        update={"analysis_datetime": previous.analysis_datetime}
+                    )
+                history = history_to_storage(
+                    history_from_storage(history_data).upsert(
+                        record, preserve_analysis_datetime=True
+                    )
+                )
+            except Exception:
+                logger.exception("Unable to record party history for %s", analysis_id)
+            if pathname == target:
+                return no_update, party_result_card(saved), None, history
     except Exception:
         logger.exception("Unable to display completed party %s", analysis_id)
+    if pathname != target:
+        return target, no_update, no_update, history
     return (
         no_update,
         dmc.Alert(
@@ -695,6 +729,7 @@ def open_completed_party(
             color="red",
         ),
         no_update,
+        history,
     )
 
 

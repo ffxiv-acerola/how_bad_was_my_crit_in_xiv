@@ -1,12 +1,14 @@
 """Tests for the initial party-analysis readiness check."""
 
 import sqlite3
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import dash
 import pytest
 
+from crit_app_v2.analysis_history import AnalysisScope, HistoryRecord, history_from_storage
 from crit_app_v2.fflogs_encounters.errors import FFLogsError, FFLogsErrorCategory
 from crit_app_v2.game_data import Job
 from crit_app_v2.party_analysis.runs import PartyRunProgress
@@ -244,3 +246,44 @@ def test_failed_party_run_does_not_close_inputs(monkeypatch):
             encounter=encounter,
             pathname="/party_analysis/saved",
         )
+
+
+def test_completed_party_is_recorded_once_across_navigation_and_recompute(monkeypatch):
+    """A successful new run enters history and a same-ID rerun preserves its date."""
+    outcome = PartyRunOutcome("saved", 0.5, 4, False)
+    monkeypatch.setattr(party_analysis, "get_party_run", lambda _: PartyRunProgress(done=True, outcome=outcome))
+    saved = SimpleNamespace(result=object())
+    monkeypatch.setattr(party_analysis, "load_saved_party_analysis", lambda _: saved)
+    first = HistoryRecord(
+        analysis_id="saved",
+        scope=AnalysisScope.PARTY,
+        analysis_datetime=datetime(2025, 4, 10),
+        log_datetime=datetime(2025, 4, 9),
+        encounter_short_name="m1s",
+        kill_time=100,
+        job="",
+        player_name="",
+        percentile=0.5,
+        party_size=8,
+    )
+    monkeypatch.setattr(party_analysis, "build_party_history_record", lambda *_: first)
+    encounter = {"fight_id_resolved": 7}
+    run_data = {"encounter": encounter, "run_id": "run-id"}
+    path, _, _, history = party_analysis.open_completed_party(
+        disabled=True, run_data=run_data, encounter=encounter, pathname="/party_analysis"
+    )
+    assert path == "/party_analysis/saved"
+    assert history_from_storage(history).records == (first,)
+
+    updated = first.model_copy(update={"analysis_datetime": datetime(2026, 4, 10), "percentile": 0.7})
+    monkeypatch.setattr(party_analysis, "build_party_history_record", lambda *_: updated)
+    monkeypatch.setattr(party_analysis, "party_result_card", lambda _: "results")
+    _, card, panel, history = party_analysis.open_completed_party(
+        disabled=True,
+        run_data=run_data,
+        encounter=encounter,
+        pathname=path,
+        history_data=history,
+    )
+    assert card == "results" and panel is None
+    assert history_from_storage(history).records == (first.model_copy(update={"percentile": 0.7}),)
