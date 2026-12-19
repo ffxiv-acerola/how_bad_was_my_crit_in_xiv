@@ -145,14 +145,22 @@ class RotationTable(ActionTable):
         ).reset_index()
         self.rotation_dps = self.action_dps["amount"].sum()
 
-        mismatched_actions = set(self.rotation_df.base_action) - set(
-            self.actions_df.ability_name
+        mismatched_actions = self._unmatched_action_names(
+            self.rotation_df.base_action, self.actions_df.ability_name
         )
         if len(mismatched_actions) > 0:
             raise IndexError(
                 f"Error matching the following actions with rotation: {', '.join(mismatched_actions)}"
             )
         pass
+
+    @staticmethod
+    def _unmatched_action_names(
+        rotation_names: Sequence[str], action_names: Sequence[str]
+    ) -> set[str]:
+        """Return rotation names missing from action events, ignoring case."""
+        normalized = {name.casefold() for name in action_names}
+        return {name for name in rotation_names if name.casefold() not in normalized}
 
     def _setup_potency_table(self, potency_table: pd.DataFrame) -> None:
         """
