@@ -163,7 +163,6 @@ cython_debug/
 
 scratch/
 
-crit_app/config.py
 data/*
 .vscode/
 ffxiv_stats/*

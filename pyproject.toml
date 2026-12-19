@@ -27,12 +27,6 @@ dependencies = [
     "python-dotenv>=1.2.4",
 ]
 
-[project.optional-dependencies]
-legacy = [
-    "dash-bootstrap-components>=1.6.0, <2.0.0",
-    "coreapi>=2.3.3, <3.0.0",
-]
-
 [dependency-groups]
 browser = [
     "pytest-playwright>=0.7.0, <1.0.0",
@@ -68,12 +62,10 @@ build-backend = "hatchling.build"
 allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
-packages = ["crit_app", "crit_app_v2", "fflogs_rotation"]
+packages = ["crit_app", "fflogs_rotation"]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 pythonpath = [
   "."
-]
-markers = [
-  "migration: compares crit_app_v2 with the legacy crit_app; delete after cutover",
 ]

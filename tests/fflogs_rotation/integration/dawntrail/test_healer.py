@@ -4,7 +4,6 @@ import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
 
-from crit_app.job_data.encounter_data import encounter_phases
 from fflogs_rotation.job_data.data import (
     critical_hit_rate_table,
     damage_buff_table,
@@ -146,7 +145,7 @@ def test_healer_end_to_end(mock_action_table_api_via_file, params):
         guaranteed_hits_by_action_table=guaranteed_hits_by_action_table,
         guaranteed_hits_by_buff_table=guaranteed_hits_by_buff_table,
         potency_table=potency_table,
-        encounter_phases=encounter_phases,
+        encounter_phases=mock_action_table_api_via_file,
         pet_ids=pet_ids,
         excluded_enemy_ids=excluded_enemy_ids,
     )

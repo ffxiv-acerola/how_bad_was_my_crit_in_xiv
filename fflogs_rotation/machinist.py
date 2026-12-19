@@ -431,8 +431,7 @@ class MachinistActions(BuffQuery):
 
 
 if __name__ == "__main__":
-    from crit_app.config import FFLOGS_TOKEN
+    from crit_app.fflogs_encounters.client import fflogs_headers
 
-    api_key = FFLOGS_TOKEN  # or copy/paste your key here
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    headers = fflogs_headers()
     MachinistActions(headers, "ZfnF8AqRaBbzxW3w", 5, 20)

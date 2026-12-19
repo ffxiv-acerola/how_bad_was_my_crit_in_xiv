@@ -1154,10 +1154,9 @@ class BlackMageActions(BuffQuery):
 
 
 if __name__ == "__main__":
-    from crit_app.config import FFLOGS_TOKEN
+    from crit_app.fflogs_encounters.client import fflogs_headers
 
-    api_key = FFLOGS_TOKEN  # or copy/paste your key here
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    headers = fflogs_headers()
     # BlackMageActions(headers, "HGACPMDRzwcFmYqv", 1, 2, 100, 0, 7.1)
     a = BlackMageActions(headers, "NFdBg9z8vWYHq7k1", 15, 306, 100, 0, 7.1)
     # Example with dropping enochian

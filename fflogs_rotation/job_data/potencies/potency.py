@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from crit_app_v2.game_data import BALANCE_PATCH_RANGES, Patch
+from crit_app.game_data import BALANCE_PATCH_RANGES, Patch
 
 _logger = logging.getLogger("potency-cli")
 _logger.propagate = False

@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from crit_app.game_data.encounters import get_phase_names
 from fflogs_rotation.black_mage import BlackMageActions
 from fflogs_rotation.dragoon import DragoonActions
 from fflogs_rotation.encounter_specifics import EncounterSpecifics
@@ -60,6 +61,8 @@ def mock_action_table_api_via_file(monkeypatch, request):
         return actions_df
 
     monkeypatch.setattr(EncounterSpecifics, "fru_apply_vuln_p2", mock_fru_p2_specific)
+
+    return get_phase_names(mock_responses["fight-info"]["fights"][0]["encounterID"])
 
 
 @pytest.fixture

@@ -9,9 +9,9 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from crit_app_v2.db.schema import create_player_error_table, create_report_table
-from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Role, Stats
-from crit_app_v2.player_analysis.preparation.models import PlayerAnalysisStats
+from crit_app.db.schema import create_player_error_table, create_report_table
+from crit_app.game_data import JOB_SPECS, STAT_INPUTS, Role, Stats
+from crit_app.player_analysis.preparation.models import PlayerAnalysisStats
 
 logger = logging.getLogger(__name__)
 

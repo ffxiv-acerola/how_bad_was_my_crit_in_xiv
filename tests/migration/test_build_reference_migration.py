@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from crit_app_v2.db.schema import create_tables
+from crit_app.db.schema import create_tables
 from migration.add_build_references import migrate
 
 

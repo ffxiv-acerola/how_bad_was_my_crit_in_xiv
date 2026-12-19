@@ -789,8 +789,7 @@ class RotationTable(ActionTable):
 
 
 if __name__ == "__main__":
-    from crit_app.config import FFLOGS_TOKEN
-    from crit_app.job_data.encounter_data import encounter_phases
+    from crit_app.fflogs_encounters.client import fflogs_headers
     from fflogs_rotation.job_data.data import (
         critical_hit_rate_table,
         damage_buff_table,
@@ -800,8 +799,7 @@ if __name__ == "__main__":
         potency_table,
     )
 
-    api_key = FFLOGS_TOKEN  # or copy/paste your key here
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    headers = fflogs_headers()
 
     r = RotationTable(
         headers,
@@ -822,7 +820,7 @@ if __name__ == "__main__":
         guaranteed_hits_by_action_table,
         guaranteed_hits_by_buff_table,
         potency_table,
-        encounter_phases,
+        {},
         excluded_enemy_ids=[47],
         # pet_ids=[36, 35, 38, 34, 32, 37],
     )

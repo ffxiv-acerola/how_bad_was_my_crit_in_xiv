@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from crit_app_v2.game_data import (
+from crit_app.game_data import (
     PATCH_TIMES_BY_REGION,
     PatchLookupError,
     PatchRegion,
@@ -48,15 +48,16 @@ def test_action_table_patch_lookup_rejects_uncovered_timestamp() -> None:
         ActionTable._get_patch_number(0, ServerRegion.NORTH_AMERICA.value)
 
 
-def test_importing_action_table_does_not_load_legacy_dash_components() -> None:
-    """Keep the shared rotation engine free of legacy UI component imports."""
+def test_importing_action_table_does_not_load_dash_components() -> None:
+    """Keep the shared rotation engine free of UI component imports."""
     result = subprocess.run(
         [
             sys.executable,
             "-c",
             """import sys
 import fflogs_rotation.actions
-assert "crit_app.job_data.roles" not in sys.modules
+assert "dash" not in sys.modules
+assert "dash_mantine_components" not in sys.modules
 assert "dash_bootstrap_components" not in sys.modules
 """,
         ],

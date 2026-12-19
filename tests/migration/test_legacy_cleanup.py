@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from crit_app_v2.db import connection
-from crit_app_v2.db.schema import create_player_error_table, create_report_table, create_tables
-from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
+from crit_app.db import connection
+from crit_app.db.schema import create_player_error_table, create_report_table, create_tables
+from crit_app.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
 from migration.clean_legacy_analyses import MigrationVerificationError, migrate
 
 

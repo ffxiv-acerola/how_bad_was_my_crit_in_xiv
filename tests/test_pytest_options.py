@@ -24,7 +24,7 @@ def test_v2_collection_does_not_require_selecting_e2e_directory():
     """Collect the full v2 tree without selecting nested conftests explicitly."""
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "tests/crit_app_v2"],
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "tests/crit_app"],
         cwd=root,
         capture_output=True,
         text=True,

@@ -6,8 +6,8 @@ import pandas as pd
 from ffxiv_stats import Rate
 from ffxiv_stats.jobs import Healer, MagicalRanged, Melee, PhysicalRanged, Tank
 
-from crit_app_v2.game_data import JOB_SPECS, Job
-from crit_app_v2.game_data.patches import get_patch_times
+from crit_app.game_data import JOB_SPECS, Job
+from crit_app.game_data.patches import get_patch_times
 from fflogs_rotation.bard import BardActions
 from fflogs_rotation.base import BuffQuery
 from fflogs_rotation.black_mage import BlackMageActions
@@ -1405,8 +1405,7 @@ class ActionTable(BuffQuery):
 
 
 if __name__ == "__main__":
-    from crit_app.config import FFLOGS_TOKEN
-    from crit_app.job_data.encounter_data import encounter_phases
+    from crit_app.fflogs_encounters.client import fflogs_headers
     from fflogs_rotation.job_data.data import (
         critical_hit_rate_table,
         damage_buff_table,
@@ -1415,8 +1414,7 @@ if __name__ == "__main__":
         guaranteed_hits_by_buff_table,
     )
 
-    api_key = FFLOGS_TOKEN  # or copy/paste your key here
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    headers = fflogs_headers()
 
     a = ActionTable(
         headers,
@@ -1436,7 +1434,7 @@ if __name__ == "__main__":
         direct_hit_rate_table,
         guaranteed_hits_by_action_table,
         guaranteed_hits_by_buff_table,
-        encounter_phases,
+        {},
         # excluded_enemy_ids=[425],
     )
 

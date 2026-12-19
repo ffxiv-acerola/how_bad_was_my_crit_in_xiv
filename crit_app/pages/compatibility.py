@@ -1,250 +1,126 @@
+"""Page listing the encounters supported by the analyses."""
+
 import dash
-import dash_bootstrap_components as dbc
-import pandas as pd
-from dash import html
+import dash_mantine_components as dmc
 
-dash.register_page(
-    __name__,
-    path="/compatibility",
+from crit_app.game_data.encounters import (
+    UNSUPPORTED_CONTENT,
+    ContentType,
+    EncounterSpec,
+    Expansion,
+    supported_encounters_by_expansion,
 )
 
-data = [
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Unreal",
-        "Content": "Byakko",
-        "Supported": "✔",
-        "order": 0,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Unreal",
-        "Content": "Suzaku",
-        "Supported": "✔",
-        "order": 1,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Ultimates",
-        "Content": "FRU",
-        "Supported": "✔",
-        "order": 0,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Ultimates",
-        "Content": "DMU",
-        "Supported": "✔",
-        "order": 1,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Savage",
-        "Content": "Arcadion: Light-heavyweight",
-        "Supported": "✔",
-        "order": 0,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Savage",
-        "Content": "Arcadion: Cruiserweight",
-        "Supported": "✔",
-        "order": 1,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Savage",
-        "Content": "Arcadion: Heavyweight",
-        "Supported": "✔",
-        "order": 2,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Extreme trials",
-        "Content": "EX1",
-        "Supported": "✔",
-        "order": 0,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Extreme trials",
-        "Content": "EX2",
-        "Supported": "✖",
-        "order": 1,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Extreme trials",
-        "Content": "EX3",
-        "Supported": "✔",
-        "order": 2,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Extreme trials",
-        "Content": "EX4",
-        "Supported": "✔",
-        "order": 3,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Extreme trials",
-        "Content": "EX5",
-        "Supported": "✔",
-        "order": 4,
-    },
-    {
-        "Expansion": "Dawntrail",
-        "Category": "Extreme trials",
-        "Content": "EX6",
-        "Supported": "✔",
-        "order": 5,
-    },
-    {
-        "Expansion": "Endwalker",
-        "Category": "Savage",
-        "Content": "Asphodelos",
-        "Supported": "✖",
-        "order": 0,
-    },
-    {
-        "Expansion": "Endwalker",
-        "Category": "Savage",
-        "Content": "Abyssos",
-        "Supported": "✖",
-        "order": 1,
-    },
-    {
-        "Expansion": "Endwalker",
-        "Category": "Savage",
-        "Content": "Anabaseios",
-        "Supported": "✔",
-        "order": 2,
-    },
-    {
-        "Expansion": "Endwalker",
-        "Category": "Extreme trials",
-        "Content": "EX5 and earlier",
-        "Supported": "✖",
-        "order": 0,
-    },
-    {
-        "Expansion": "Endwalker",
-        "Category": "Extreme trials",
-        "Content": "EX6",
-        "Supported": "✔",
-        "order": 1,
-    },
-    {
-        "Expansion": "Endwalker",
-        "Category": "Extreme trials",
-        "Content": "EX7",
-        "Supported": "✔",
-        "order": 2,
-    },
-    {
-        "Expansion": "Endwalker",
-        "Category": "Ultimates",
-        "Content": "DSR",
-        "Supported": "✖",
-        "order": 0,
-    },
-    {
-        "Expansion": "Endwalker",
-        "Category": "Ultimates",
-        "Content": "TOP",
-        "Supported": "✖",
-        "order": 1,
-    },
-]
+dash.register_page(__name__, path="/compatibility", name="Supported encounters")
 
-# Convert to DataFrame
-compatibility_df = pd.DataFrame(data)
-
-# Order categories
-category_order = ["Savage", "Extreme trials", "Ultimates", "Unreal"]
-compatibility_df["Category"] = pd.Categorical(
-    compatibility_df["Category"], categories=category_order, ordered=True
-)
-compatibility_df = compatibility_df.sort_values(["Expansion", "Category", "order"])
+CONTENT_TYPE_LABELS: dict[ContentType, str] = {
+    ContentType.ULTIMATE: "Ultimates",
+    ContentType.RAID: "Savage",
+    ContentType.EXTREME: "Extreme trials",
+    ContentType.UNREAL: "Unreal",
+}
 
 
-# Generate dbc tables by expansion and category
-def generate_tables_by_expansion(expansion: str) -> list:
-    """
-    Generate HTML tables showing content support status grouped by category.
-
-    Args:
-        expansion: Name of expansion to generate tables for
-
-    Returns:
-        List of HTML components containing category headers and tables
-
-    Example:
-        >>> tables = generate_tables_by_expansion("Dawntrail")
-        >>> tables[0]  # First header
-        <H4>Ultimates</H4>
-    """
-    tables = []
-    exp_df = compatibility_df[compatibility_df["Expansion"] == expansion]
-    for category in exp_df["Category"].unique():
-        cat_df = exp_df[exp_df["Category"] == category][["Content", "Supported"]]
-        tables.append(html.H5(category))
-        table_rows = []
-        for _, row in cat_df.iterrows():
-            color = "#0f5132" if row["Supported"] == "✔" else "#58151c"
-            table_rows.append(
-                html.Tr(
-                    [
-                        html.Td(row["Content"], style={"width": "85%"}),
-                        html.Td(
-                            row["Supported"],
-                            style={"width": "15%", "textAlign": "center"},
-                        ),
-                    ],
-                    style={"backgroundColor": color, "color": "white"},
-                )
-            )
-        tables.append(
-            dbc.Table(
-                [html.Tbody(table_rows)],
-                bordered=True,
-                dark=True,
-                hover=True,
-                responsive=True,
-                striped=False,
-                style={"marginBottom": "30px"},
-            )
-        )
-    return tables
+def _support_badge(supported: bool) -> dmc.Badge:
+    """Render a green or red support badge."""
+    return dmc.Badge(
+        "Yes" if supported else "No", color="green" if supported else "red"
+    )
 
 
-compatibility_div = html.Div(
-    [
-        html.H3("Dawntrail"),
-        *generate_tables_by_expansion("Dawntrail"),
-        html.H3("Endwalker"),
-        *generate_tables_by_expansion("Endwalker"),
-    ]
-)
-
-
-def layout():
-    return html.Div(
+def _encounter_table(specs: list[EncounterSpec]) -> dmc.Table:
+    """Render a table of encounters with their analysis support."""
+    return dmc.Table(
         [
-            html.H3("What fights are supported?"),
-            html.P(
-                "Both individual and party analyses are supported for the following encounters:"
+            dmc.TableThead(
+                dmc.TableTr(
+                    [
+                        dmc.TableTh("Encounter"),
+                        dmc.TableTh("Relevant patch"),
+                        dmc.TableTh("Player"),
+                        dmc.TableTh("Party"),
+                    ]
+                )
             ),
-            compatibility_div,
-            html.B("All encounters from Shadowbringers and earlier are not supported."),
-            html.P(
-                "The major limiting factor affecting compatibility is correctly accounting for "
-                "potencies and job mechanics for every single job, as these often change "
-                "after job balancing/reworks/expansions. The current scope of this site "
-                "is to support analyses for whatever content is currently relevant. "
-                "Analyses will usually be accurate within an expansion, but might not be across "
-                "expansions."
+            dmc.TableTbody(
+                [
+                    dmc.TableTr(
+                        [
+                            dmc.TableTd(f"{spec.name} ({spec.short_name})"),
+                            dmc.TableTd(spec.relevant_patch),
+                            dmc.TableTd(_support_badge(spec.player_analyzeable)),
+                            dmc.TableTd(_support_badge(spec.party_analyzeable)),
+                        ]
+                    )
+                    for spec in specs
+                ]
             ),
-        ]
+        ],
+        highlightOnHover=True,
+        withTableBorder=True,
+    )
+
+
+def _expansion_panel(
+    expansion: Expansion, by_type: dict[ContentType, list[EncounterSpec]]
+) -> dmc.AccordionItem:
+    """Render one expansion's supported tables and unsupported notes."""
+    sections: list[object] = []
+    for content_type, specs in by_type.items():
+        sections.append(dmc.Title(CONTENT_TYPE_LABELS[content_type], order=5))
+        sections.append(_encounter_table(specs))
+    unsupported = UNSUPPORTED_CONTENT.get(expansion)
+    if unsupported:
+        sections.append(
+            dmc.Text(f"Not supported: {', '.join(unsupported)}.", c="dimmed", size="sm")
+        )
+    return dmc.AccordionItem(
+        [
+            dmc.AccordionControl(expansion.value),
+            dmc.AccordionPanel(dmc.Stack(sections)),
+        ],
+        value=expansion.value,
+    )
+
+
+def layout() -> dmc.Container:
+    """Render the supported encounters page."""
+    grouped = supported_encounters_by_expansion()
+    return dmc.Container(
+        dmc.Paper(
+            dmc.Stack(
+                [
+                    dmc.Title("Supported encounters", order=2),
+                    dmc.Text("Analyses are supported for the following encounters:"),
+                    dmc.Accordion(
+                        [
+                            _expansion_panel(expansion, by_type)
+                            for expansion, by_type in grouped.items()
+                        ],
+                        value=next(iter(grouped)).value,
+                    ),
+                    dmc.Text(
+                        "All encounters from Shadowbringers and earlier are not "
+                        "supported.",
+                        fw=700,
+                    ),
+                    dmc.Text(
+                        "The major limiting factor affecting compatibility is "
+                        "correctly accounting for potencies and job mechanics for "
+                        "every single job, as these often change after job "
+                        "balancing/reworks/expansions. The current scope of this "
+                        "site is to support analyses for whatever content is "
+                        "currently relevant. Analyses will usually be accurate "
+                        "within an expansion, but might not be across expansions."
+                    ),
+                ],
+                gap="md",
+            ),
+            withBorder=True,
+            shadow="sm",
+            radius="md",
+            p="xl",
+        ),
+        size="xl",
+        py="xl",
     )

@@ -4,11 +4,11 @@ default:
 
 # Create the database tables and blob directories if they are missing.
 db-setup:
-    uv run python -m crit_app_v2.db.setup
+    uv run python -m crit_app.db.setup
 
 # Delete the database and all cached blob data after interactive confirmation.
 db-delete:
-    uv run python -m crit_app_v2.db.setup --delete
+    uv run python -m crit_app.db.setup --delete
 
 # Create potencies.csv from job potencies
 write-potencies:

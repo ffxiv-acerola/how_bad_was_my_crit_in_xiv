@@ -1,6 +1,9 @@
-"""Command-line option for the opt-in browser suite."""
+"""Test discovery and command-line options for the repository suite."""
 
 from pytest import Parser
+
+# Local exploratory tests are ignored by Git and are run separately.
+collect_ignore = ["tests/devtools"]
 
 
 def pytest_addoption(parser: Parser) -> None:

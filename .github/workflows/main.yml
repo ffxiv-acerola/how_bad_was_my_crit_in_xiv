@@ -1,4 +1,4 @@
-name: CI/CD Pipeline
+name: CI Pipeline
 
 on:
   push:
@@ -17,30 +17,13 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v4
       with:
-        python-version: '3.11'
+        python-version: '3.12'
 
     - name: Setup uv
       uses: astral-sh/setup-uv@v1
 
     - name: Install dependencies
-      run: uv sync --all-extras
-
-
-    # Legacy v1 tests still import this configuration.
-    - name: Generate testing config.py
-      run: |
-        cat << EOF > crit_app/config.py
-        from pathlib import Path
-
-        BASE_PATH = Path("${{ github.workspace }}")
-        FFLOGS_TOKEN = "${{ secrets.FFLOGS_TOKEN }}"
-        DB_URI = BASE_PATH / Path("data/reports.db")
-        BLOB_URI = BASE_PATH / Path("data/blobs")
-        DEBUG = False
-        DRY_RUN = False
-        ERROR_LOGIN_DATA = ${{ secrets.ERROR_LOGIN_DATA }}
-        DASH_AUTH_SECRET = "${{ secrets.DASH_AUTH_SECRET }}"
-        EOF
+      run: uv sync --group dev
 
     - name: Run tests
       run: uv run pytest --junitxml=pytest-results.xml --cov --cov-report=xml --cov-report=html
@@ -60,86 +43,4 @@ jobs:
       run: uv run --group browser playwright install --with-deps chromium
 
     - name: Run browser tests
-      run: uv run --group browser pytest -q tests/crit_app_v2/e2e --run-browser
-
-  deploy:
-    needs: [test, browser]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    env:
-      PYTHONPATH: ${{ github.workspace }}
-    steps:
-    - uses: actions/checkout@v3
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.11'
-
-    - name: Setup uv
-      uses: astral-sh/setup-uv@v1
-
-    # The deployed v1 services still require this configuration until cutover.
-    - name: Generate prod config.py
-      run: |
-        cat << EOF > crit_app/config.py
-        from pathlib import Path
-
-        BASE_PATH = Path("${{ secrets.DEPLOY_PATH }}")
-        FFLOGS_TOKEN = "${{ secrets.FFLOGS_TOKEN }}"
-        DB_URI = Path("${{ secrets.DB_URI }}")
-        BLOB_URI = Path("${{ secrets.BLOB_URI }}")
-        DEBUG = False
-        DRY_RUN = False
-        ERROR_LOGIN_DATA = ${{ secrets.ERROR_LOGIN_DATA }}
-        DASH_AUTH_SECRET = "${{ secrets.DASH_AUTH_SECRET }}"
-        EOF
-
-    - name: Generate potencies.csv
-      run: |
-        uv sync --all-extras
-        uv run python fflogs_rotation/job_data/potencies/create_potencies.py
-
-    - name: Set up SSH
-      run: |
-        mkdir -p ~/.ssh
-        echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
-        chmod 600 ~/.ssh/id_rsa
-        ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
-
-    - name: Deploy to production
-      run: |
-        rsync -avz --delete \
-          -e "ssh -i ~/.ssh/id_rsa" \
-          --exclude '.git*' \
-          --exclude '/.env' \
-          --exclude 'tests' \
-          --exclude '.pytest_cache' \
-          --exclude '__pycache__' \
-          --exclude '.ruff_cache' \
-          --exclude 'deploy' \
-          --exclude '.venv' \
-          ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ secrets.DEPLOY_PATH }}/
-
-    - name: Update server dependencies
-      run: |
-        ssh -i ~/.ssh/id_rsa ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'cd ${{ secrets.DEPLOY_PATH }} && ${HOME}/.local/bin/uv sync --all-extras'
-
-    - name: Create logs directory
-      run: |
-        ssh -i ~/.ssh/id_rsa ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'mkdir -p ${{ secrets.DEPLOY_PATH }}/logs'
-
-    - name: Restart services
-      run: |
-        ssh -i ~/.ssh/id_rsa ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'sudo supervisorctl restart crit_app crit_app_errors'
-
-    - name: Verify service status
-      run: |
-        ssh -i ~/.ssh/id_rsa ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} '
-          echo "Waiting for services to stabilize..."
-          sleep 10
-          echo "Checking service status..."
-          sudo supervisorctl status crit_app crit_app_errors
-          # The following command will fail if either service is not in a RUNNING state.
-          sudo supervisorctl status crit_app | grep -q RUNNING && sudo supervisorctl status crit_app_errors | grep -q RUNNING
-        '
+      run: uv run --group browser pytest -q tests/crit_app/e2e --run-browser

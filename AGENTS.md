@@ -2,15 +2,12 @@
 
 ## Direction
 
-Active application development is in `crit_app_v2`, which uses Dash Mantine
-Components (DMC) for its UI. `crit_app` is the legacy application and is kept
-separate while the replacement is built.
+Application development is in `crit_app`, which uses Dash Mantine
+Components (DMC) for its UI. The v1 application has been retired from the
+working codebase.
 
 - Do not add DBC components, Bootstrap-specific callback properties, or
-  framework adapter layers to `crit_app_v2`.
-- Do not import legacy application pages, cards, callbacks, or UI helpers into
-  `crit_app_v2`. Extract framework-independent logic into a v2 domain module
-  when it is needed.
+  framework adapter layers to `crit_app`.
 - The application root must keep a `dmc.MantineProvider` above
   `dash.page_container` so every page has Mantine context.
 - Use DMC-native component APIs. Selects use `data`; input validation uses
@@ -37,7 +34,7 @@ framework-independent models.
 The active v2 package is organized by domain and responsibility:
 
 ```text
-crit_app_v2/
+crit_app/
     game_data/
         jobs.py           # Job enum and job reference metadata
         roles.py          # Role enum and role metadata
@@ -131,18 +128,18 @@ data becomes trusted application data.
 
 ### Job and build models
 
-Reference data lives in `crit_app_v2.game_data`. Use enum keys to represent
+Reference data lives in `crit_app.game_data`. Use enum keys to represent
 relationships between specs, then resolve those keys explicitly through the
 corresponding registry where needed. For example, `JobSpec.role` refers to a
 `Role`, `JobSpec.main_stat` refers to a `MainStats`, and `RoleSpec.speed_stat`
 refers to a `SpeedStats` entry. Avoid embedding another spec object in a spec.
 
-`crit_app_v2.game_data.stats.STAT_INPUTS` is the canonical source for stat
+`crit_app.game_data.stats.STAT_INPUTS` is the canonical source for stat
 ranges. UI code, draft validation, and model definitions must derive their
 limits from it rather than duplicate constants.
 
 The public provider models are exported from
-`crit_app_v2.build_providers.models` and `crit_app_v2.build_providers`. These
+`crit_app.build_providers.models` and `crit_app.build_providers`. These
 include `BuildUrl`, `RoleBuildStatsModel`, `InternalBuild`, `LoadedEtroBuild`,
 `LoadedXivGearBuild`, and `ValidatedRoleBuild`. `BuildUrl` validates a supported
 provider URL and classifies its provider. `ValidatedRoleBuild` combines a role
@@ -231,7 +228,7 @@ selected XIVGear index. Preserve these through the explicit report schema and
 persistence mapping; do not silently discard a selected index.
 
 Pydantic-to-row and row-to-Pydantic conversions belong in the corresponding
-`crit_app_v2.db` domain module. Keep those mappings out of Dash callbacks and
+`crit_app.db` domain module. Keep those mappings out of Dash callbacks and
 analysis models. Queries should select named columns and convert database
 records into typed models at the persistence boundary.
 
@@ -312,10 +309,9 @@ trusted source for encounter roster, job, role, pets, or excluded enemies.
 
 ### V1 to V2 Migration
 
-- At cutover, flag every retained v1 player analysis to redo both its rotation
-  and DPS distribution, and flag retained party analyses for recomputation.
-  This is a migration requirement, not a guarantee provided by the current
-  cleanup scripts. Do not load legacy rotation or distribution blobs as v2
+- The cutover migration flags every retained v1 player analysis to redo both
+  its rotation and DPS distribution, and flags retained party analyses for
+  recomputation. Do not load legacy rotation or distribution blobs as v2
   results; rebuild them before clearing their respective flags.
 - `migration/clean_legacy_analyses.py` cleans the legacy database in a verified
   transaction: it removes invalid-stat player analyses and dependent parties,
@@ -336,7 +332,7 @@ trusted source for encounter roster, job, role, pets, or excluded enemies.
 ## Implementation Practice
 
 - Add a concise module docstring at the top of every Python module in
-  `crit_app_v2/`. Document classes and functions, including private helpers,
+  `crit_app/`. Document classes and functions, including private helpers,
   with short descriptions of their purpose. Provider and domain APIs should
   generally use numpydoc sections for meaningful parameters, return values, and
   exceptions; dataclasses may use numpydoc or a clear general description. Dash
@@ -410,26 +406,24 @@ rule, consolidate the code instead of testing it twice.
 ### Structure and fixtures
 
 - Store tests under `tests/`, mirroring the source directory structure. For
-  example, tests for `crit_app_v2/build_providers/models/etro_models.py` belong
-  under `tests/crit_app_v2/build_providers/models/`. Do not add test modules
+  example, tests for `crit_app/build_providers/models/etro_models.py` belong
+  under `tests/crit_app/build_providers/models/`. Do not add test modules
   inside application packages.
 - Keep test module basenames unique across test directories; the test
   directories are not Python packages, so pytest can otherwise import the wrong
   module. Test modules cannot import from each other; put shared builders in a
   `conftest.py` fixture.
-- Shared fixtures live in `tests/crit_app_v2/conftest.py` (for example
+- Shared fixtures live in `tests/crit_app/conftest.py` (for example
   `app_database`, which creates the production schema in a temporary database
   and points the app at it) or a `conftest.py` in the relevant directory.
-- Database tests use `create_tables` from `crit_app_v2.db.schema` through those
-  fixtures, never a hand-written schema. The schema in `crit_app_v2/db/schema.py`
-  matches the production schema from the legacy `crit_app/db_setup.py` on `main`
-  and is the source of truth.
+- Database tests use `create_tables` from `crit_app.db.schema` through those
+  fixtures, never a hand-written schema. The schema in `crit_app/db/schema.py`
+  is the source of truth.
 - Mock at the module boundary (for example the module's `requests.post` or a
   page's `load_encounter`), not deeper. Use `pytest.fail` in a stub to assert a
   step must not be reached.
-- Tests that compare `crit_app_v2` with the legacy `crit_app` must be marked
-  `@pytest.mark.migration` and are deleted after cutover. Run without them with
-  `pytest -m "not migration"`.
+- Retain tests for database and browser-store migration so existing users can
+  continue to upgrade their saved data.
 - Dash callbacks are tested by calling the function with explicit keyword
   arguments, and `ctx` is patched only where a callback branches on it. Avoid
   walking component trees; prefer one app-wiring test (every static callback
@@ -437,7 +431,7 @@ rule, consolidate the code instead of testing it twice.
   assertions only for accessibility and known regressions.
 - Use browser tests for interactions that cannot be established by calling a
   callback, such as multi-row paste and dynamic form behavior. The opt-in suite
-  is under `tests/crit_app_v2/e2e/` and runs with `pytest --run-browser`.
+  is under `tests/crit_app/e2e/` and runs with `pytest --run-browser`.
 
 ### Conventions
 

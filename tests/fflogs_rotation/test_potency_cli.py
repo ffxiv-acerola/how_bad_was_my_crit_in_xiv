@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from crit_app_v2.game_data import Patch
+from crit_app.game_data import Patch
 from fflogs_rotation.job_data.potencies import potency
 
 
