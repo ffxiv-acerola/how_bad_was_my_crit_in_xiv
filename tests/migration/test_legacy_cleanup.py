@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from crit_app_v2.db import connection
-from crit_app_v2.db.schema import create_report_table, create_tables
+from crit_app_v2.db.schema import create_player_error_table, create_report_table, create_tables
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
 from migration.clean_legacy_analyses import MigrationVerificationError, migrate
 
@@ -23,6 +23,8 @@ def app_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
         legacy = create_report_table.replace("player_id INTEGER NOT NULL", "player_name TEXT NOT NULL")
         legacy = legacy.replace("    job_build_url TEXT,\n    job_build_index INTEGER,\n", "")
         db.execute(legacy)
+        db.execute("DROP TABLE error_player_analysis")
+        db.execute(create_player_error_table.replace("error_active INTEGER NOT NULL", "error_active INTEGER"))
     return database_path
 
 
@@ -86,6 +88,57 @@ def _seed_split_robin(database):
             "INSERT INTO encounter VALUES (?, 61, 93, 0, 'Boss', 100, ?, 'Behemoth', ?, NULL, NULL, 'Viper', 'Melee')",
             [("8qt9QmFYT7BwzHPD", "Robin Zeyeh'zi", player_id) for player_id in (21, 1612)],
         )
+
+
+def test_migration_flags_retained_analyses_for_recomputation(app_database):
+    """Flag every retained player and party result regardless of its old flags."""
+    update_report_table(_report("valid"))
+    with sqlite3.connect(app_database) as db:
+        db.execute(
+            "INSERT INTO party_report VALUES ('party', 'abcdefghijklmnop', 7, 0, 'valid', 'p2', 'p3', 'p4', NULL, NULL, NULL, NULL, 0)"
+        )
+    _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT redo_rotation_flag, redo_dps_pdf_flag FROM report").fetchone() == (1, 1)
+        assert db.execute("SELECT redo_analysis_flag FROM party_report").fetchone() == (1,)
+
+
+def test_migration_upgrades_errors_and_drops_archives(app_database):
+    """Preserve current errors, enforce their active flag, and remove old archives."""
+    with sqlite3.connect(app_database) as db:
+        columns = db.execute("PRAGMA table_info(error_player_analysis)").fetchall()
+        values = [1 if row[2] in ("INTEGER", "REAL") else "value" for row in columns]
+        db.execute(f"INSERT INTO error_player_analysis VALUES ({', '.join('?' for _ in values)})", values)
+        before = db.execute("SELECT * FROM error_player_analysis").fetchall()
+        for name in ("error_player_analysis_old", "error_party_analysis_old"):
+            db.execute(f"CREATE TABLE {name} (value TEXT)")
+            db.execute(f"INSERT INTO {name} VALUES ('archive')")
+    _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert db.execute("SELECT * FROM error_player_analysis").fetchall() == before
+        info = {row[1]: row for row in db.execute("PRAGMA table_info(error_player_analysis)")}
+        assert info["error_active"][3] == 1
+        assert not db.execute(
+            "SELECT name FROM sqlite_master WHERE name IN ('error_player_analysis_old', 'error_party_analysis_old')"
+        ).fetchall()
+
+
+def test_migration_rejects_null_error_active_without_losing_data(app_database):
+    """Reject ambiguous null error status and roll back all earlier changes."""
+    update_report_table(_report("valid"))
+    with sqlite3.connect(app_database) as db:
+        columns = db.execute("PRAGMA table_info(error_player_analysis)").fetchall()
+        values = [
+            None if row[1] == "error_active" else 1 if row[2] in ("INTEGER", "REAL") else "value" for row in columns
+        ]
+        db.execute(f"INSERT INTO error_player_analysis VALUES ({', '.join('?' for _ in values)})", values)
+        db.execute("CREATE TABLE error_party_analysis_old (value TEXT)")
+    with pytest.raises(MigrationVerificationError, match="error_active"):
+        _run_cleanup(app_database)
+    with sqlite3.connect(app_database) as db:
+        assert "player_name" in {row[1] for row in db.execute("PRAGMA table_info(report)")}
+        assert db.execute("SELECT error_active FROM error_player_analysis").fetchone() == (None,)
+        assert db.execute("SELECT name FROM sqlite_master WHERE name = 'error_party_analysis_old'").fetchone()
 
 
 def test_migration_removes_only_known_duplicate_robin(app_database, caplog):

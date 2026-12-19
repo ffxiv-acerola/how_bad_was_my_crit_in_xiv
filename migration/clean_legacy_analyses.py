@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from crit_app_v2.db.schema import create_report_table
+from crit_app_v2.db.schema import create_player_error_table, create_report_table
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Role, Stats
 from crit_app_v2.player_analysis.preparation.models import PlayerAnalysisStats
 
@@ -410,6 +410,91 @@ def _verify_player_ids(db: sqlite3.Connection) -> None:
     db.execute("DROP TABLE migration_original_report")
 
 
+def _flag_legacy_results(db: sqlite3.Connection) -> None:
+    """Require all retained legacy calculations to be rebuilt as v2 results."""
+    db.execute("UPDATE report SET redo_rotation_flag = 1, redo_dps_pdf_flag = 1")
+    db.execute("UPDATE party_report SET redo_analysis_flag = 1")
+
+
+def _verify_legacy_results_flagged(db: sqlite3.Connection) -> None:
+    """Verify every retained player and party calculation is flagged."""
+    if (
+        db.execute(
+            "SELECT 1 FROM report WHERE redo_rotation_flag != 1 OR redo_dps_pdf_flag != 1 LIMIT 1"
+        ).fetchone()
+        or db.execute(
+            "SELECT 1 FROM party_report WHERE redo_analysis_flag != 1 LIMIT 1"
+        ).fetchone()
+    ):
+        raise MigrationVerificationError("Legacy calculation flags were not set")
+
+
+def _upgrade_error_tables(db: sqlite3.Connection) -> None:
+    """Rebuild player errors with the v2 schema and remove obsolete archives."""
+    if db.execute(
+        "SELECT 1 FROM error_player_analysis WHERE error_active IS NULL LIMIT 1"
+    ).fetchone():
+        raise MigrationVerificationError("Cannot migrate null error_active values")
+    extra_schema = db.execute(
+        "SELECT type, name FROM sqlite_master WHERE tbl_name = 'error_player_analysis' "
+        "AND type IN ('index', 'trigger') AND sql IS NOT NULL"
+    ).fetchall()
+    if extra_schema:
+        raise MigrationVerificationError(
+            f"Player errors have indexes or triggers requiring migration: {extra_schema}"
+        )
+    old_columns = [
+        row[1] for row in db.execute("PRAGMA table_info(error_player_analysis)")
+    ]
+    db.execute(
+        "ALTER TABLE error_player_analysis RENAME TO migration_original_player_errors"
+    )
+    db.execute(create_player_error_table)
+    new_columns = [
+        row[1] for row in db.execute("PRAGMA table_info(error_player_analysis)")
+    ]
+    if set(old_columns) != set(new_columns):
+        raise MigrationVerificationError(
+            "Player error columns do not match the target schema"
+        )
+    columns = ", ".join(new_columns)
+    db.execute(
+        f"INSERT INTO error_player_analysis ({columns}) SELECT {columns} FROM migration_original_player_errors"
+    )
+    db.execute("DROP TABLE IF EXISTS error_player_analysis_old")
+    db.execute("DROP TABLE IF EXISTS error_party_analysis_old")
+
+
+def _verify_error_tables(db: sqlite3.Connection) -> None:
+    """Verify error records and schema before discarding the original table."""
+    columns = ", ".join(
+        row[1] for row in db.execute("PRAGMA table_info(error_player_analysis)")
+    )
+    if (
+        db.execute(
+            f"SELECT {columns} FROM migration_original_player_errors EXCEPT SELECT {columns} FROM error_player_analysis"
+        ).fetchone()
+        or db.execute(
+            "SELECT COUNT(*) FROM migration_original_player_errors"
+        ).fetchone()[0]
+        != db.execute("SELECT COUNT(*) FROM error_player_analysis").fetchone()[0]
+    ):
+        raise MigrationVerificationError(
+            "Rebuilt player errors differ from original records"
+        )
+    info = {
+        row[1]: row for row in db.execute("PRAGMA table_info(error_player_analysis)")
+    }
+    if (
+        not info["error_active"][3]
+        or db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('error_player_analysis_old', 'error_party_analysis_old')"
+        ).fetchone()
+    ):
+        raise MigrationVerificationError("Error table schema verification failed")
+    db.execute("DROP TABLE migration_original_player_errors")
+
+
 def migrate(db: sqlite3.Connection) -> None:
     """Run and verify each cleanup step in one transaction, rolling back on error."""
     steps: tuple[
@@ -422,6 +507,8 @@ def migrate(db: sqlite3.Connection) -> None:
         (_delete_invalid_analyses, _verify_invalid_analyses),
         (_repair_limit_break_times, _verify_limit_break_times),
         (_migrate_player_ids, _verify_player_ids),
+        (_flag_legacy_results, _verify_legacy_results_flagged),
+        (_upgrade_error_tables, _verify_error_tables),
     )
     if db.in_transaction:
         raise ValueError(
