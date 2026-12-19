@@ -85,6 +85,52 @@ def _submit_and_wait(page: Page) -> str:
     return page.url
 
 
+def test_mobile_navigation_fits_header_and_exposes_links(browser_server, checked_page: Page) -> None:
+    """Keep the mobile header within its bounds and expose navigation in the menu."""
+    page = checked_page
+    page.set_viewport_size({"width": 320, "height": 700})
+    page.goto(f"{browser_server}/analysis")
+    header = page.locator("header")
+    expect(page.get_by_role("button", name="More pages")).to_be_visible()
+    assert header.evaluate(
+        "element => [...element.querySelectorAll('a, button')].filter(item => item.getClientRects().length)"
+        ".every(item => { const r = item.getBoundingClientRect(); const h = element.getBoundingClientRect(); "
+        "return r.left >= 0 && r.right <= innerWidth && r.top >= h.top && r.bottom <= h.bottom; })"
+    )
+    page.get_by_role("button", name="More pages").click()
+    for label in ("Analyze", "Party Analysis", "History", "Supported encounters", "About", "Discord", "GitHub"):
+        expect(page.get_by_role("menuitem", name=label, exact=True)).to_be_visible()
+
+
+def test_desktop_navigation_remains_visible(browser_server, checked_page: Page) -> None:
+    """Keep the primary links and community icons visible on desktop."""
+    page = checked_page
+    page.set_viewport_size({"width": 1024, "height": 700})
+    page.goto(f"{browser_server}/analysis")
+    for label in ("Analyze", "Party Analysis", "History"):
+        expect(page.get_by_role("link", name=label, exact=True)).to_be_visible()
+    for label in ("Discord", "GitHub"):
+        expect(page.get_by_role("link", name=label, exact=True)).to_have_attribute("href", re.compile(r"^https://"))
+
+
+def test_desktop_community_icons_align_with_navigation(browser_server, checked_page: Page) -> None:
+    """Vertically center the community icons alongside the navigation links."""
+    page = checked_page
+    page.set_viewport_size({"width": 1024, "height": 700})
+    page.goto(f"{browser_server}/analysis")
+    expect(page.get_by_role("link", name="History", exact=True)).to_be_visible()
+    # External Iconify requests are blocked in this suite; use a same-size SVG.
+    for label in ("Discord", "GitHub"):
+        icon = page.get_by_role("link", name=label, exact=True)
+        icon.evaluate("element => { element.innerHTML = '<svg width=20 height=20></svg>'; }")
+        offset = icon.evaluate(
+            "element => { const icon = element.querySelector('svg').getBoundingClientRect(); "
+            "const text = [...document.querySelectorAll('header a')].find(a => a.textContent === 'History')"
+            ".getBoundingClientRect(); return Math.abs((icon.top + icon.bottom - text.top - text.bottom) / 2); }"
+        )
+        assert offset <= 1
+
+
 def test_analysis_reuse_stat_changes_and_history(browser_server, checked_page: Page) -> None:
     """Create, reuse, change, revert, and revisit an analysis through the UI."""
     page = checked_page

@@ -10,10 +10,13 @@ PRIMARY_LINKS: tuple[tuple[str, str], ...] = (
     ("History", "/analysis_history"),
 )
 SECONDARY_LINKS: tuple[tuple[str, str], ...] = (
-    ("Compatibility", "/compatibility"),
-    ("Analytics", "/analytics"),
+    ("Supported encounters", "/compatibility"),
     ("About", "/about"),
 )
+
+# Set these URLs to enable the community links in the header.
+DISCORD_URL: str = "https://discord.gg/cMEFncfxwM"
+GITHUB_URL: str = "https://github.com/ffxiv-acerola/how_bad_was_my_crit_in_xiv"
 
 ANALYSIS_HISTORY_STORE_ID = "analysis-history-v2"
 LEGACY_ANALYSIS_HISTORY_STORE_ID = "analysis-history"
@@ -50,10 +53,26 @@ def app_header() -> dmc.AppShellHeader:
                 ),
                 dmc.Group(
                     [
-                        *[
-                            dmc.Anchor(label, href=href, underline="never")
-                            for label, href in PRIMARY_LINKS
-                        ],
+                        dmc.Group(
+                            [
+                                dmc.Anchor(label, href=href, underline="never")
+                                for label, href in PRIMARY_LINKS
+                            ],
+                            gap="md",
+                            visibleFrom="md",
+                        ),
+                        dmc.Group(
+                            [
+                                _community_link(
+                                    "Discord", "simple-icons:discord", DISCORD_URL
+                                ),
+                                _community_link(
+                                    "GitHub", "simple-icons:github", GITHUB_URL
+                                ),
+                            ],
+                            gap="xs",
+                            visibleFrom="md",
+                        ),
                         dmc.Menu(
                             [
                                 dmc.MenuTarget(
@@ -68,8 +87,29 @@ def app_header() -> dmc.AppShellHeader:
                                 ),
                                 dmc.MenuDropdown(
                                     [
-                                        dmc.MenuItem(label, href=href)
-                                        for label, href in SECONDARY_LINKS
+                                        *[
+                                            dmc.MenuItem(
+                                                label, href=href, hiddenFrom="md"
+                                            )
+                                            for label, href in PRIMARY_LINKS
+                                        ],
+                                        *[
+                                            dmc.MenuItem(label, href=href)
+                                            for label, href in SECONDARY_LINKS
+                                        ],
+                                        *[
+                                            dmc.MenuItem(
+                                                label,
+                                                href=url,
+                                                target="_blank",
+                                                hiddenFrom="md",
+                                            )
+                                            for label, url in (
+                                                ("Discord", DISCORD_URL),
+                                                ("GitHub", GITHUB_URL),
+                                            )
+                                            if url
+                                        ],
                                     ]
                                 ),
                             ],
@@ -83,4 +123,28 @@ def app_header() -> dmc.AppShellHeader:
             h="100%",
             px="md",
         )
+    )
+
+
+def _community_link(
+    label: str, icon: str, url: str | None
+) -> dmc.Anchor | dmc.ActionIcon:
+    """Render an accessible community link or an unconfigured placeholder."""
+    graphic = DashIconify(icon=icon, width=20)
+    if url is None:
+        return dmc.ActionIcon(
+            graphic,
+            variant="subtle",
+            color="gray",
+            attributes={"root": {"aria-label": f"{label} link coming soon"}},
+        )
+    return dmc.Anchor(
+        graphic,
+        href=url,
+        target="_blank",
+        anchorProps={"rel": "noopener noreferrer"},
+        c="dimmed",
+        display="flex",
+        style={"alignItems": "center"},
+        attributes={"root": {"aria-label": label}},
     )

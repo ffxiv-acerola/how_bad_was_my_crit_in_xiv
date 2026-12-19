@@ -11,7 +11,7 @@ from crit_app_v2.game_data.encounters import (
     supported_encounters_by_expansion,
 )
 
-dash.register_page(__name__, path="/compatibility")
+dash.register_page(__name__, path="/compatibility", name="Supported encounters")
 
 CONTENT_TYPE_LABELS: dict[ContentType, str] = {
     ContentType.ULTIMATE: "Ultimates",
@@ -84,13 +84,13 @@ def _expansion_panel(
 
 
 def layout() -> dmc.Container:
-    """Render the compatibility page."""
+    """Render the supported encounters page."""
     grouped = supported_encounters_by_expansion()
     return dmc.Container(
         dmc.Paper(
             dmc.Stack(
                 [
-                    dmc.Title("What fights are supported?", order=2),
+                    dmc.Title("Supported encounters", order=2),
                     dmc.Text("Analyses are supported for the following encounters:"),
                     dmc.Accordion(
                         [

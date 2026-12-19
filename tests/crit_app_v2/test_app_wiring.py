@@ -8,7 +8,7 @@ from dash.exceptions import PreventUpdate
 
 from crit_app_v2 import app as app_module
 from crit_app_v2.pages import analysis, analysis_history, analytics, party_analysis
-from crit_app_v2.ui.app_shell import navigation_hrefs
+from crit_app_v2.ui.app_shell import _community_link, navigation_hrefs
 
 
 def _components(root):
@@ -83,8 +83,18 @@ def test_analysis_button_shows_loading_only_while_submission_runs():
     }
 
 
-def test_every_static_page_is_reachable_from_the_header():
-    """Each registered page without a path parameter is linked from the header."""
+def test_public_navigation_excludes_analytics():
+    """All static pages except the unadvertised analytics page appear in navigation."""
     paths = {page["path"] for page in dash.page_registry.values() if "<" not in page["path"] and page["path"] != "/404"}
-    assert paths - navigation_hrefs() == set()
+    assert paths - navigation_hrefs() == {"/analytics"}
     assert navigation_hrefs() - paths == set()
+
+
+def test_community_link_is_available_when_configured():
+    """Community icons become accessible links when their URLs are supplied."""
+    placeholder = _community_link("Discord", "simple-icons:discord", None)
+    link = _community_link("Discord", "simple-icons:discord", "https://example.com")
+    assert isinstance(placeholder, dmc.ActionIcon)
+    assert placeholder.attributes["root"]["aria-label"] == "Discord link coming soon"
+    assert link.href == "https://example.com"
+    assert link.attributes["root"]["aria-label"] == "Discord"
