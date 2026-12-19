@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from math import sqrt
 from pathlib import Path
 
-from crit_app_v2.party_analysis.dps_distribution import PartyDamageDistribution
+from crit_app_v2.party_analysis.calculation.dps_distribution import (
+    PartyDamageDistribution,
+)
 
 logger = logging.getLogger(__name__)
 

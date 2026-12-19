@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from crit_app_v2.fflogs_encounters.models import Encounter
 from crit_app_v2.game_data import Stats, required_stats
 from crit_app_v2.game_data.encounters import get_encounter_spec
-from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
+from crit_app_v2.party_analysis.preparation.models import PreparedPartyAnalysis
 from crit_app_v2.player_analysis.preparation.helpers import (
     compute_party_bonus,
     normalize_phase,

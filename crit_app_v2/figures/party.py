@@ -11,7 +11,7 @@ from crit_app_v2.figures.style import (
     DISTRIBUTION_COLOR,
     style_player_figure,
 )
-from crit_app_v2.party_analysis.results import PartyAnalysisResult
+from crit_app_v2.party_analysis.calculation.results import PartyAnalysisResult
 
 
 def make_party_rotation_pdf_figure(result: PartyAnalysisResult) -> go.Figure:

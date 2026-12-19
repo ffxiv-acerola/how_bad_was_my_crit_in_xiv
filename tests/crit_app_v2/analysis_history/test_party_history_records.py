@@ -7,7 +7,7 @@ import pytest
 
 from crit_app_v2.analysis_history import AnalysisScope, party_records
 from crit_app_v2.game_data import Job
-from crit_app_v2.party_analysis.prior_analyses import PriorPartyAnalyses, PriorPlayerAnalysis
+from crit_app_v2.party_analysis.persistence.prior_analyses import PriorPartyAnalyses, PriorPlayerAnalysis
 
 
 @pytest.fixture

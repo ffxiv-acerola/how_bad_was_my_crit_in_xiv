@@ -69,9 +69,12 @@ crit_app_v2/
         calculation/      # Rotation tables, calculations, and distributions
         persistence/      # Player result loading, compaction, and saving
     party_analysis/
-        models.py         # Prepared party and roster invariants
-        preparation.py    # Validate all player inputs against the encounter
-        prior_analyses.py # Lookup prior player and party results
+        preparation/      # Prepared party, roster invariants, and validation
+        calculation/      # Party calculations and distributions
+        persistence/      # Prior lookup and saved party loading and saving
+        workflow.py       # Coordinate calculation and persistence
+        runs.py           # Background execution and progress
+        diagnostics.py    # Shared analysis diagnostics
     gearsets/
         models.py         # SavedGearset and GearsetLibrary (ID-keyed, strict)
         legacy.py         # Migration from the legacy browser-store format

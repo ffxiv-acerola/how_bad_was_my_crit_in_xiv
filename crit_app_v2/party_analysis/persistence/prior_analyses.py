@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from crit_app_v2.db.party_analysis import check_prior_party_analysis_via_player_analyses
 from crit_app_v2.db.player_analysis import search_prior_player_analyses
 from crit_app_v2.game_data import JOB_SPECS
-from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
+from crit_app_v2.party_analysis.preparation.models import PreparedPartyAnalysis
 
 
 @dataclass(frozen=True)

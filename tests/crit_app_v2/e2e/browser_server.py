@@ -16,7 +16,7 @@ from crit_app_v2.build_providers import xivgear
 from crit_app_v2.build_providers.models import XivGearResponse
 from crit_app_v2.db.setup import initialize_database
 from crit_app_v2.fflogs_encounters import encounters
-from crit_app_v2.party_analysis import calculation as party_calculation
+from crit_app_v2.party_analysis.calculation import party_calculation
 from crit_app_v2.player_analysis.calculation import player_calculation
 from crit_app_v2.player_analysis.preparation.models import PreparedPlayerAnalysis
 

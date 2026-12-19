@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from crit_app_v2.db.connection import get_connection
 from crit_app_v2.game_data import JOB_SPECS
-from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
+from crit_app_v2.party_analysis.preparation.models import PreparedPartyAnalysis
 
 
 class PlayerAnalysisErrorRecord(BaseModel):

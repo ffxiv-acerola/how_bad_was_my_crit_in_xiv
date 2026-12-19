@@ -13,7 +13,7 @@ from crit_app_v2.fflogs_encounters.models import (
     EncounterUrl,
 )
 from crit_app_v2.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
-from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
+from crit_app_v2.party_analysis.preparation.models import PreparedPartyAnalysis
 from crit_app_v2.player_analysis.preparation.models import (
     PlayerAnalysisInput,
     PlayerAnalysisStats,

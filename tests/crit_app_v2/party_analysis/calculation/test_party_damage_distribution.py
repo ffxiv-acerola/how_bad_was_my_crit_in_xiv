@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from crit_app_v2.party_analysis import dps_distribution
+from crit_app_v2.party_analysis.calculation import dps_distribution
+from crit_app_v2.party_analysis.calculation.dps_distribution import calculate_party_distribution
 from crit_app_v2.party_analysis.diagnostics import PartyDiagnostics
-from crit_app_v2.party_analysis.dps_distribution import calculate_party_distribution
 
 
 def player(support, density, *, mean=1.0, variance=1.0, skewness=0.0, time=1):

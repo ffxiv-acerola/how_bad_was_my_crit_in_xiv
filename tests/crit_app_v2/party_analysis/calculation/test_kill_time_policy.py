@@ -8,11 +8,11 @@ import pytest
 
 from crit_app_v2.fflogs_encounters.limit_break import LimitBreakHit
 from crit_app_v2.fflogs_encounters.models import Encounter
-from crit_app_v2.party_analysis import kill_time
-from crit_app_v2.party_analysis.calculation_settings import party_calculation_settings
-from crit_app_v2.party_analysis.dps_distribution import PartyDamageDistribution
-from crit_app_v2.party_analysis.kill_time import resolve_kill_time_window
-from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
+from crit_app_v2.party_analysis.calculation import kill_time
+from crit_app_v2.party_analysis.calculation.calculation_settings import party_calculation_settings
+from crit_app_v2.party_analysis.calculation.dps_distribution import PartyDamageDistribution
+from crit_app_v2.party_analysis.calculation.kill_time import resolve_kill_time_window
+from crit_app_v2.party_analysis.preparation.models import PreparedPartyAnalysis
 
 
 def rotation(*, end=100_000, kill=True):

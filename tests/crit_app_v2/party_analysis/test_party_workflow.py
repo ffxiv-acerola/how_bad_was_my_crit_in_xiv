@@ -17,9 +17,12 @@ from crit_app_v2.db.encounter import save_encounter
 from crit_app_v2.db.player_analysis import flag_player_recompute, load_player_analysis_record, update_report_table
 from crit_app_v2.fflogs_encounters.limit_break import LimitBreakHit
 from crit_app_v2.game_data import Job, Role
-from crit_app_v2.party_analysis import calculation, kill_time, persistence, runs, workflow
-from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
-from crit_app_v2.party_analysis.prior_analyses import find_prior_party_analyses
+from crit_app_v2.party_analysis import runs, workflow
+from crit_app_v2.party_analysis.calculation import kill_time
+from crit_app_v2.party_analysis.calculation import party_calculation as calculation
+from crit_app_v2.party_analysis.persistence import save as persistence
+from crit_app_v2.party_analysis.persistence.prior_analyses import find_prior_party_analyses
+from crit_app_v2.party_analysis.preparation.models import PreparedPartyAnalysis
 from crit_app_v2.player_analysis.calculation import player_calculation
 from crit_app_v2.player_analysis.persistence import save as player_save
 from crit_app_v2.player_analysis.preparation.models import PlayerAnalysisInput
@@ -311,7 +314,7 @@ def test_party_run_worker_queues_and_coalesces(prepared_party, monkeypatch):
 
 def test_saved_party_loads_and_validates_member_selection(prepared_party, stub_calculations, monkeypatch, tmp_path):
     """Load the current result and only its linked members without recomputation."""
-    from crit_app_v2.party_analysis import load as party_load
+    from crit_app_v2.party_analysis.persistence import load as party_load
     from crit_app_v2.player_analysis.persistence import load as player_load
 
     outcome = workflow.run_party_analysis(
@@ -354,7 +357,7 @@ def test_saved_party_loads_and_validates_member_selection(prepared_party, stub_c
 
 def test_saved_party_missing_blob_schedules_rebuild(prepared_party, stub_calculations, monkeypatch):
     """A missing party blob requests rebuilding under the existing party ID."""
-    from crit_app_v2.party_analysis import load as party_load
+    from crit_app_v2.party_analysis.persistence import load as party_load
 
     outcome = workflow.run_party_analysis(
         prepared_party, find_prior_party_analyses(prepared_party), lambda *_: None, run_id="display"

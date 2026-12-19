@@ -9,7 +9,7 @@ from crit_app_v2.analysis_history.models import AnalysisScope, HistoryRecord
 from crit_app_v2.analysis_history.records import encounter_history_label
 from crit_app_v2.db.analysis_blobs import load_distribution_blob, load_rotation_blob
 from crit_app_v2.game_data import Job
-from crit_app_v2.party_analysis.load import (
+from crit_app_v2.party_analysis.persistence.load import (
     SavedPartyAnalysis,
     load_saved_party_analysis,
 )

@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from crit_app_v2.figures.party import make_kill_time_graph, make_party_rotation_pdf_figure
-from crit_app_v2.party_analysis.dps_distribution import PartyDamageDistribution
-from crit_app_v2.party_analysis.results import PartyAnalysisResult
+from crit_app_v2.party_analysis.calculation.dps_distribution import PartyDamageDistribution
+from crit_app_v2.party_analysis.calculation.results import PartyAnalysisResult
 
 
 @pytest.fixture

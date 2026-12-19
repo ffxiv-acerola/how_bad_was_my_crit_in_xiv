@@ -7,11 +7,11 @@ from threading import Lock
 from uuid import uuid4
 
 from crit_app_v2.fflogs_encounters.errors import FFLogsError
-from crit_app_v2.party_analysis.models import PreparedPartyAnalysis
-from crit_app_v2.party_analysis.prior_analyses import (
+from crit_app_v2.party_analysis.persistence.prior_analyses import (
     PriorPartyAnalyses,
     find_prior_party_analyses,
 )
+from crit_app_v2.party_analysis.preparation.models import PreparedPartyAnalysis
 from crit_app_v2.party_analysis.workflow import PartyRunOutcome, run_party_analysis
 
 logger = logging.getLogger(__name__)

@@ -63,7 +63,7 @@ def test_party_analysis_requires_all_builds_ready(clicks, statuses, expected, mo
 
 def test_invalid_player_does_not_trigger_lookup(monkeypatch):
     """Reject an invalid player before searching for previous analyses."""
-    from crit_app_v2.party_analysis.preparation import PartyPreparationError, PartyPreparationErrorCode
+    from crit_app_v2.party_analysis.preparation.party import PartyPreparationError, PartyPreparationErrorCode
 
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
 
@@ -80,7 +80,7 @@ def test_invalid_player_does_not_trigger_lookup(monkeypatch):
 
 def test_malformed_payload_is_translated_without_lookup(monkeypatch):
     """Render the preparation error for a malformed stat payload."""
-    from crit_app_v2.party_analysis.preparation import PartyPreparationError, PartyPreparationErrorCode
+    from crit_app_v2.party_analysis.preparation.party import PartyPreparationError, PartyPreparationErrorCode
 
     monkeypatch.setattr(party_analysis, "prepare_encounter", lambda *_: object())
 

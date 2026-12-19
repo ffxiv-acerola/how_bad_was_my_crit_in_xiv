@@ -8,7 +8,7 @@ from crit_app_v2.figures.party import (
     make_party_rotation_pdf_figure,
 )
 from crit_app_v2.game_data import JOB_SPECS
-from crit_app_v2.party_analysis.load import SavedPartyAnalysis
+from crit_app_v2.party_analysis.persistence.load import SavedPartyAnalysis
 from crit_app_v2.ui.fflogs_encounter import encounter_title, phase_select_state
 from crit_app_v2.ui.player_results import rotation_percentile_text
 
