@@ -131,6 +131,37 @@ def test_desktop_community_icons_align_with_navigation(browser_server, checked_p
         assert offset <= 1
 
 
+def test_history_party_expansion_has_no_grid_warnings(browser_server, checked_page: Page) -> None:
+    """Expand a saved party without AG Grid template or invalid-option warnings."""
+    page = checked_page
+    messages = []
+    page.on("console", lambda message: messages.append(message.text) if message.type in ("error", "warning") else None)
+    page.goto(f"{browser_server}/analysis_history")
+    expect(page.get_by_text("No analyses yet.", exact=True)).to_be_visible()
+    page.evaluate(
+        """() => localStorage.setItem('analysis-history', JSON.stringify([{
+            analysis_id: 'missing-party', analysis_scope: 'Party Analysis',
+            analysis_datetime: '2025-04-10T11:30:00.000000', log_datetime: '2025-04-09T20:00:00.000000',
+            encounter_short_name: 'p9s', kill_time: '01:05.500', job: 'war', player_name: 'Legacy',
+            analysis_percentile: 0.25, hierarchy: 'Parent', hierarchy_id: null
+        }]))"""
+    )
+    page.reload()
+    button = page.locator(".history-party-toggle")
+    expect(button).to_be_visible()
+    button.click()
+    expect(page.get_by_text("This saved party is unavailable.")).to_be_visible()
+    button.click()
+    expect(page.get_by_text("This saved party is unavailable.")).to_have_count(0)
+    assert not [
+        message
+        for message in messages
+        if "overlayNoRowsTemplate" in message
+        or "cellRendererData" in message
+        or "Blocked a string that AG Grid" in message
+    ]
+
+
 def test_analysis_reuse_stat_changes_and_history(browser_server, checked_page: Page) -> None:
     """Create, reuse, change, revert, and revisit an analysis through the UI."""
     page = checked_page
@@ -224,6 +255,17 @@ def test_party_encounter_displays_grid_without_player_selection(browser_server, 
     expect(icons.first).to_have_css("font-family", "job-icons")
     assert page.evaluate("document.fonts.check('16px \"job-icons\"')")
     expect(page.get_by_role("radio")).to_have_count(0)
+
+
+def test_blank_party_form_has_no_null_input_warning(browser_server, checked_page: Page) -> None:
+    """Render a new party form without React's null input value warning."""
+    page = checked_page
+    messages = []
+    page.on("console", lambda message: messages.append(message.text) if message.type == "error" else None)
+    page.goto(f"{browser_server}/party_analysis")
+    expect(page.get_by_role("textbox", name="Log URL")).to_be_visible()
+    expect(page.get_by_role("textbox", name="Log URL")).to_have_value("")
+    assert not [message for message in messages if "value" in message and "should not be null" in message]
     expect(page.locator(".test-devtools-error-count")).to_have_count(0)
 
 

@@ -5,7 +5,7 @@ import logging
 import dash
 import dash_ag_grid as dag
 import dash_mantine_components as dmc
-from dash import Input, Output, State, callback
+from dash import Input, Output, State, callback, dcc
 from dash.exceptions import PreventUpdate
 
 from crit_app_v2.analysis_history import (
@@ -23,6 +23,7 @@ from crit_app_v2.ui.analysis_history import (
 
 dash.register_page(__name__, path="/analysis_history")
 logger = logging.getLogger(__name__)
+HISTORY_PARTY_EVENT_ID = "history-party-event"
 
 
 def layout() -> dmc.Container:
@@ -30,6 +31,7 @@ def layout() -> dmc.Container:
     return dmc.Container(
         dmc.Stack(
             [
+                dcc.Store(id=HISTORY_PARTY_EVENT_ID),
                 dmc.Title("Analysis History", order=2),
                 dmc.Text(
                     "This page keeps track of your previous analyses. Sort or "
@@ -50,7 +52,7 @@ def layout() -> dmc.Container:
                         "paginationPageSizeSelector": [25, 50, 100],
                         "domLayout": "autoHeight",
                         "suppressCellFocus": True,
-                        "overlayNoRowsTemplate": "No analyses yet.",
+                        "localeText": {"noRowsToShow": "No analyses yet."},
                         "rowClassRules": {"history-party-row": "params.data.party"},
                     },
                     style={"height": None},
@@ -84,7 +86,7 @@ def populate_history_grid(
 
 @callback(
     Output(HISTORY_GRID_ID, "rowTransaction"),
-    Input(HISTORY_GRID_ID, "cellRendererData"),
+    Input(HISTORY_PARTY_EVENT_ID, "data"),
     State("analysis-history-v2", "data"),
     State("analysis-history", "data"),
     prevent_initial_call=True,

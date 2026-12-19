@@ -147,7 +147,7 @@ def party_fflogs_encounter_card(
                                     label="Log URL",
                                     value=str(encounter.encounter_url.build_url)
                                     if encounter
-                                    else None,
+                                    else "",
                                     placeholder="https://www.fflogs.com/reports/...",
                                 ),
                                 span={"base": 12, "md": 9},

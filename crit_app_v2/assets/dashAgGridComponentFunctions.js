@@ -16,7 +16,9 @@ dagcomponentfuncs.HistoryPlayers = function (props) {
     const toggle = (event) => {
         event.stopPropagation();
         setPending(true);
-        props.setData(!expanded);
+        window.dash_clientside.set_props("history-party-event", {
+            data: {colId: "player", rowId: props.node.id, value: !expanded, timestamp: Date.now()},
+        });
     };
 
     return React.createElement(
