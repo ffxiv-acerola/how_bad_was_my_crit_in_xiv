@@ -135,6 +135,7 @@ def layout(analysis_id: str | None = None, **_kwargs: object) -> dmc.Container:
                             builds,
                             phase_id=prepared.phase_id,
                             run_data=run_data,
+                            completed=saved.result is not None,
                         ),
                         dmc.Box(
                             party_result_card(saved)
@@ -443,6 +444,7 @@ def validate_party_stats(values, ids, encounter_data):
     Output("party-progress-status", "children"),
     Output("party-analyze-button", "disabled"),
     Output("party-progress-timer", "disabled"),
+    Output("party-inputs", "disableCollapse"),
     Input("party-run", "data"),
     Input("party-progress-timer", "n_intervals"),
     Input("party-loaded-encounter", "data"),
@@ -463,15 +465,24 @@ def show_party_progress(run_data, ticks, encounter):
     -------
     tuple
         Progress visibility, player icons, percentage, status message, Analyze
-        button disabled state and polling disabled state, in callback order.
+        button disabled state, polling disabled state and whether the input
+        panel must remain expanded, in callback order.
     """
     if not run_data or run_data["encounter"] != encounter:
-        return {"display": "none"}, [], 0, "", False, True
+        return {"display": "none"}, [], 0, "", False, True, False
 
     jobs = run_data["jobs"]
     run = get_party_run(run_data["run_id"])
     if run is None:
-        return {}, [], 0, "Analysis run is unavailable. Please try again.", False, True
+        return (
+            {},
+            [],
+            0,
+            "Analysis run is unavailable. Please try again.",
+            False,
+            True,
+            False,
+        )
     active = not run.done
     completed = len(jobs) if run.outcome is not None else run.completed
     icons = []
@@ -504,7 +515,7 @@ def show_party_progress(run_data, ticks, encounter):
         status = fflogs_error_message(run.fflogs_error)
     else:
         status = f"Party analysis failed. Check the server log and try again. Run: {run_data['run_id']}"
-    return {}, icons, 100 * completed / len(jobs), status, active, not active
+    return {}, icons, 100 * completed / len(jobs), status, active, not active, active
 
 
 @callback(
@@ -631,6 +642,7 @@ def _party_run_data(
 @callback(
     Output("url", "pathname", allow_duplicate=True),
     Output("party-results", "children"),
+    Output("party-inputs", "value"),
     Input("party-progress-timer", "disabled"),
     Input("party-run", "data"),
     State("party-loaded-encounter", "data"),
@@ -659,7 +671,7 @@ def open_completed_party(
     Returns
     -------
     tuple
-        Saved result path and optional refreshed results card.
+        Saved result path, optional refreshed results card and input panel state.
     """
     if not disabled or not run_data or run_data["encounter"] != encounter:
         raise PreventUpdate
@@ -669,16 +681,20 @@ def open_completed_party(
     analysis_id = run.outcome.analysis_id
     target = f"/party_analysis/{analysis_id}"
     if pathname != target:
-        return target, no_update
+        return target, no_update, no_update
     try:
         saved = load_saved_party_analysis(analysis_id)
         if saved is not None and saved.result is not None:
-            return no_update, party_result_card(saved)
+            return no_update, party_result_card(saved), None
     except Exception:
         logger.exception("Unable to display completed party %s", analysis_id)
-    return no_update, dmc.Alert(
-        "Unable to display party results. Reload this analysis to try again.",
-        color="red",
+    return (
+        no_update,
+        dmc.Alert(
+            "Unable to display party results. Reload this analysis to try again.",
+            color="red",
+        ),
+        no_update,
     )
 
 

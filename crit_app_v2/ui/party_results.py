@@ -61,7 +61,10 @@ def party_result_card(saved: SavedPartyAnalysis) -> dmc.Paper:
                     ],
                     justify="space-between",
                 ),
-                dmc.Text(f"{encounter_title(encounter)} · {phase_label}", c="dimmed"),
+                dmc.Text(
+                    f"{encounter_title(encounter)} · {phase_label}",
+                    c="var(--mantine-color-text)",
+                ),
                 dmc.Text(rotation_percentile_text(result.percentile)),
                 dmc.Group(
                     [

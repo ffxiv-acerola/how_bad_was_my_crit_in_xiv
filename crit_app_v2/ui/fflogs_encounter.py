@@ -96,6 +96,7 @@ def party_fflogs_encounter_card(
     *,
     phase_id: int = 0,
     run_data: dict[str, object] | None = None,
+    completed: bool = False,
 ) -> dmc.Paper:
     """Create the party analysis introduction, encounter form, and build sections.
 
@@ -109,6 +110,8 @@ def party_fflogs_encounter_card(
         Previously selected phase, or zero for the entire fight.
     run_data
         Initial progress state for a scheduled party rebuild.
+    completed
+        Whether current results are available and inputs should start collapsed.
 
     Returns
     -------
@@ -120,6 +123,68 @@ def party_fflogs_encounter_card(
         if encounter is not None
         else ([{"value": "0", "label": "Entire Fight"}], "0", _HIDDEN)
     )
+    summary = None
+    if encounter is not None and (completed or run_data is not None):
+        phase_label = next(
+            option["label"] for option in phase_data if option["value"] == str(phase_id)
+        )
+        summary = f"{encounter_title(encounter)} · {phase_label}"
+    form = dmc.Stack(
+        [
+            dmc.Text(
+                "Analyze damage variability for the whole party and the "
+                "likelihood of faster kill times."
+            ),
+            dmc.Divider(),
+            dmc.Stack(
+                [
+                    dmc.Title("Encounter", order=3),
+                    dmc.Grid(
+                        [
+                            dmc.GridCol(
+                                dmc.TextInput(
+                                    id="party-fflogs-url",
+                                    label="Log URL",
+                                    value=str(encounter.encounter_url.build_url)
+                                    if encounter
+                                    else None,
+                                    placeholder="https://www.fflogs.com/reports/...",
+                                ),
+                                span={"base": 12, "md": 9},
+                            ),
+                            dmc.GridCol(
+                                dmc.Button(
+                                    "Submit",
+                                    id="party-fflogs-url-button",
+                                    fullWidth=True,
+                                ),
+                                span={"base": 12, "md": 3},
+                                style={"display": "flex", "alignItems": "flex-end"},
+                            ),
+                        ],
+                        gap="md",
+                    ),
+                    dmc.Title(
+                        encounter_title(encounter) if encounter else None,
+                        id="party-encounter-name-time",
+                        order=4,
+                    ),
+                    dmc.Select(
+                        id="party-phase-select",
+                        label="Phase",
+                        data=phase_data,
+                        value=str(phase_id) if encounter is not None else phase_value,
+                        allowDeselect=False,
+                        w={"base": "100%", "md": "50%"},
+                        style=phase_style,
+                    ),
+                ],
+                gap="md",
+            ),
+            quick_build_input(encounter, builds, run_data=run_data),
+        ],
+        gap="xl",
+    )
     return dmc.Paper(
         dmc.Stack(
             [
@@ -127,67 +192,44 @@ def party_fflogs_encounter_card(
                     id="party-loaded-encounter",
                     data=encounter_to_store(encounter) if encounter else None,
                 ),
-                dmc.Stack(
-                    [
-                        dmc.Title("Party Analysis", order=1),
-                        dmc.Text(
-                            "Analyze damage variability for the whole party and the "
-                            "likelihood of faster kill times."
-                        ),
-                    ],
-                    gap="xs",
-                ),
-                dmc.Divider(),
-                dmc.Stack(
-                    [
-                        dmc.Title("Encounter", order=3),
-                        dmc.Grid(
-                            [
-                                dmc.GridCol(
-                                    dmc.TextInput(
-                                        id="party-fflogs-url",
-                                        label="Log URL",
-                                        value=str(encounter.encounter_url.build_url)
-                                        if encounter
+                dmc.Title("Party Analysis", order=1),
+                dmc.Accordion(
+                    dmc.AccordionItem(
+                        [
+                            dmc.AccordionControl(
+                                dmc.Group(
+                                    [
+                                        dmc.Text("Edit analysis inputs", fw=500),
+                                        dmc.Text(
+                                            summary,
+                                            c="var(--mantine-color-text)",
+                                            size="sm",
+                                        )
+                                        if summary is not None
                                         else None,
-                                        placeholder="https://www.fflogs.com/reports/...",
-                                    ),
-                                    span={"base": 12, "md": 9},
+                                    ],
+                                    justify="space-between",
                                 ),
-                                dmc.GridCol(
-                                    dmc.Button(
-                                        "Submit",
-                                        id="party-fflogs-url-button",
-                                        fullWidth=True,
-                                    ),
-                                    span={"base": 12, "md": 3},
-                                    style={"display": "flex", "alignItems": "flex-end"},
-                                ),
-                            ],
-                            gap="md",
-                        ),
-                        dmc.Title(
-                            encounter_title(encounter) if encounter else None,
-                            id="party-encounter-name-time",
-                            order=4,
-                        ),
-                        dmc.Select(
-                            id="party-phase-select",
-                            label="Phase",
-                            data=phase_data,
-                            value=str(phase_id)
-                            if encounter is not None
-                            else phase_value,
-                            allowDeselect=False,
-                            w={"base": "100%", "md": "50%"},
-                            style=phase_style,
-                        ),
-                    ],
-                    gap="md",
+                                style=_HIDDEN if summary is None else {},
+                            ),
+                            dmc.AccordionPanel(form),
+                        ],
+                        value="inputs",
+                    ),
+                    id="party-inputs",
+                    value=None if completed else "inputs",
+                    disableCollapse=run_data is not None,
+                    keepMountedMode="display-none",
+                    variant="contained",
+                    styles={
+                        "item": {"border": 0},
+                        "content": {"padding": "var(--mantine-spacing-md)"},
+                    }
+                    if summary is None
+                    else {},
                 ),
-                quick_build_input(encounter, builds, run_data=run_data),
             ],
-            gap="xl",
+            gap="sm",
         ),
         withBorder=True,
         shadow="sm",

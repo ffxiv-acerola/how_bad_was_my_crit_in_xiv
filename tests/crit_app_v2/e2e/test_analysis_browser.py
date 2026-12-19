@@ -156,6 +156,16 @@ def test_party_encounter_displays_grid_without_player_selection(browser_server, 
     """Show each player and a font-rendered job icon in the build grid."""
     page = checked_page
     page.goto(f"{browser_server}/party_analysis")
+    content = page.locator(
+        "#party-inputs > .mantine-Accordion-item > .mantine-Accordion-panel > .mantine-Accordion-content"
+    )
+    for side in ("top", "right", "bottom", "left"):
+        assert (
+            content.evaluate(
+                "(element, side) => parseFloat(getComputedStyle(element).getPropertyValue('padding-' + side))", side
+            )
+            > 0
+        )
     page.locator("#party-fflogs-url").fill(LOG_URL)
     page.locator("#party-fflogs-url-button").click()
     expect(page.get_by_text("Black Cat (01:40.000)")).to_be_visible()
@@ -199,8 +209,13 @@ def test_party_quick_build_grid_accepts_links(browser_server, checked_page: Page
         expect(cell).to_have_text(url)
 
 
-def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(browser_server, checked_page: Page) -> None:
-    """Paste eight links and run party progress through completion."""
+def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(
+    browser_server, checked_page: Page, tmp_path, monkeypatch
+) -> None:
+    """Paste eight links, complete the analysis, and reopen or rebuild its inputs."""
+    from crit_app_v2.db import connection
+    from crit_app_v2.db.party_analysis import flag_party_report_recompute
+
     page = checked_page
     page.goto(f"{browser_server}/party_analysis")
     page.locator("#party-fflogs-url").fill(LOG_URL.replace("fight=7", "fight=9"))
@@ -226,10 +241,19 @@ def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(browser_s
     expect(page.locator("#party-rotation-dps-graph")).to_be_visible()
     expect(page.locator("#rotation-dps-graph")).to_be_visible()
     expect(page.get_by_role("link", name="Open player analysis")).to_have_attribute("href", re.compile(r"/analysis/.+"))
-    expect(analyze).to_be_enabled()
+    inputs = page.get_by_role("button", name=re.compile("Edit analysis inputs"))
+    expect(inputs).to_have_attribute("aria-expanded", "false")
+    expect(analyze).not_to_be_visible()
+
     page.reload()
     expect(page.locator("#party-rotation-dps-graph")).to_be_visible()
+    expect(inputs).to_have_attribute("aria-expanded", "false")
+    inputs.click()
+    expect(analyze).to_be_visible()
+    expect(analyze).to_be_enabled()
     expect(page.locator("#party-build-readiness")).to_have_text("8 of 8 builds ready")
+    inputs.click()
+    expect(analyze).not_to_be_visible()
     expect(page.locator("#party-kill-time-graph")).to_have_count(0)
     expect(page.get_by_role("button", name="Copy analysis link")).to_be_enabled()
     link = page.get_by_role("link", name="Open player analysis")
@@ -238,6 +262,35 @@ def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(browser_s
     page.get_by_role("option").last.click()
     expect(link).not_to_have_attribute("href", original_href)
     expect(page.locator("#rotation-dps-graph")).to_be_visible()
+
+    monkeypatch.setattr(connection, "DB_URI", tmp_path / "reports.db")
+    flag_party_report_recompute(page.url.rsplit("/", 1)[1])
+    page.reload()
+    expect(inputs).to_have_attribute("aria-expanded", "true")
+    expect(status).to_be_visible()
+    expect(page.locator("#party-rotation-dps-graph")).to_be_visible(timeout=20_000)
+    expect(inputs).to_have_attribute("aria-expanded", "false")
+    expect(analyze).not_to_be_visible()
+
+    party_path = urlsplit(page.url).path
+    page.get_by_role("link", name="History", exact=True).click()
+    expect(page.get_by_role("heading", name="Analysis History")).to_be_visible()
+    party_link = page.locator(f'a[href="{party_path}"]')
+    expect(party_link).to_have_count(1)
+    members = page.get_by_role("button", name="8 players")
+    expect(members).to_have_attribute("aria-expanded", "false")
+    members.click()
+    expect(members).to_have_attribute("aria-expanded", "true")
+    member_links = page.locator(".history-party-members a")
+    expect(member_links).to_have_count(8)
+    assert len(set(member_links.evaluate_all("links => links.map(link => link.getAttribute('href'))"))) == 8
+    expect(page.locator(".history-member-percentile").first).to_have_text(re.compile(r"\d+%"))
+    members.click()
+    expect(member_links).to_have_count(0)
+    members.click()
+    expect(member_links).to_have_count(8)
+    member_links.first.click()
+    expect(page).to_have_url(ANALYSIS_URL)
 
 
 def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server, checked_page: Page) -> None:

@@ -172,13 +172,14 @@ def test_party_progress_advances_by_player(tick, percent, label, running, monkey
         None if running else PartyRunOutcome("saved", 0.5, 4, False),
     )
     monkeypatch.setattr(party_analysis, "get_party_run", lambda _: state)
-    _, icons, progress, status, disabled, timer_disabled = party_analysis.show_party_progress(
+    _, icons, progress, status, disabled, timer_disabled, locked = party_analysis.show_party_progress(
         run_data=preview, ticks=tick, encounter=encounter
     )
     assert progress == percent
     assert status == label
     assert disabled is running
     assert timer_disabled is not running
+    assert locked is running
     assert [index for index, icon in enumerate(icons) if icon.children.bg == "teal.9"] == ([tick] if running else [])
 
 
@@ -225,7 +226,21 @@ def test_party_progress_renders_safe_fflogs_failure(monkeypatch):
     monkeypatch.setattr(party_analysis, "get_party_run", lambda _: state)
     encounter = {"fight_id_resolved": 7}
     run = {"encounter": encounter, "run_id": "run-id", "jobs": [("war", "Warrior", "First", 11)]}
-    _, _, _, status, disabled, timer_disabled = party_analysis.show_party_progress(run, 1, encounter)
+    _, _, _, status, disabled, timer_disabled, locked = party_analysis.show_party_progress(run, 1, encounter)
     assert status == fflogs_error_message(error)
     assert "internal response" not in status
     assert not disabled and timer_disabled
+    assert not locked
+
+
+def test_failed_party_run_does_not_close_inputs(monkeypatch):
+    """Leave the input panel open when a run fails."""
+    monkeypatch.setattr(party_analysis, "get_party_run", lambda _: PartyRunProgress(done=True))
+    encounter = {"fight_id_resolved": 7}
+    with pytest.raises(dash.exceptions.PreventUpdate):
+        party_analysis.open_completed_party(
+            disabled=True,
+            run_data={"encounter": encounter, "run_id": "run-id"},
+            encounter=encounter,
+            pathname="/party_analysis/saved",
+        )
