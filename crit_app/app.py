@@ -1,6 +1,5 @@
 """Application entry point for the next-generation DMC interface."""
 
-import logging
 from pathlib import Path
 from typing import cast
 
@@ -12,6 +11,7 @@ from dash.exceptions import PreventUpdate
 from flask import Flask, Response, request
 
 from crit_app.config import DASH_CACHE_DIR, DEBUG, REACT_VERSION
+from crit_app.logging_config import configure_logging
 from crit_app.ui.app_shell import app_header, app_stores
 from crit_app.ui.metas import (
     add_canonical_url_meta_tag,
@@ -19,8 +19,7 @@ from crit_app.ui.metas import (
     application_meta_tags,
 )
 
-logging.basicConfig(level=logging.INFO)
-logging.getLogger("crit_app.party_analysis.diagnostics").setLevel(logging.INFO)
+configure_logging()
 
 dash._dash_renderer._set_react_version(REACT_VERSION)
 

@@ -23,8 +23,10 @@ from crit_app.db.error_dashboard import (
     StatusChange,
     synchronize_errors,
 )
+from crit_app.logging_config import configure_logging
 from crit_app.ui.error_dashboard import COLUMN_DEFS, error_chart, error_rows
 
+configure_logging()
 logger = logging.getLogger(__name__)
 
 _set_react_version(REACT_VERSION)

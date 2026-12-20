@@ -42,6 +42,12 @@ the repository root.
 
 Initialize storage with `uv run python -m crit_app.db.setup`, then run the
 application with `uv run python -m crit_app.app`.
+Setup also accepts `create` explicitly; it creates a missing database, verifies
+an existing schema, and prepares writable blob directories. Use
+`uv run python -m crit_app.db.setup verify` to check an existing database
+without creating it. An incompatible schema must be migrated manually before
+starting the services. Set `LOG_LEVEL` (default `INFO`) to configure Python
+application logging; logs go to standard error.
 
 Encounter loading records the FFLogs damage-table Limit Break actor separately
 from playable players, when present. Its legacy-compatible database row can be
@@ -143,6 +149,47 @@ logger; consult the application server logs for these failures.
 Use HTTPS when exposing the dashboard beyond localhost.
 If an edited error changed since it was loaded, sync saves none of the edits;
 reload the page and review the current errors before making changes again.
+
+### Running the apps with Docker Compose
+
+Set `FFLOGS_TOKEN`, `DASH_DEBUG=false`, `ERROR_DASHBOARD_USERNAME`,
+`ERROR_DASHBOARD_PASSWORD`, and `DASH_AUTH_SECRET` in a local `.env` file
+(see `.env.example`), then run:
+
+```sh
+docker compose up --build
+```
+
+To build and start a versioned image, install uv and run:
+
+```sh
+sh deploy/up.sh
+```
+
+The script reads the version from `pyproject.toml` and starts Compose in the
+background with an image tag such as `crit-app:7.5.6.2`. A plain Compose command
+defaults to `crit-app:local`; set `APP_VERSION` to select a versioned tag when
+using commands such as `docker compose up` directly. Image tags can be reused,
+so increment the project version for each app release.
+
+Compose runs storage initialization once before starting Gunicorn. The app is
+available at http://localhost:8000/analysis and only publishes its port on the
+host's loopback interface. The private dashboard is available at
+http://localhost:8001/errors/ and also only publishes to loopback. Authenticate
+with the configured dashboard username and password. On a remote VPS, use an
+SSH tunnel or a restricted HTTPS endpoint to access it.
+
+Persistent data is stored in `./deploy-data` by
+default; set `CRIT_APP_DATA_DIR` in the shell to an absolute host directory to
+use another location. Compose supplies the corresponding `/data` paths inside
+the containers, overriding paths in the environment file. Both containers
+must be able to write to the host data directory.
+
+Compose reads application settings from `.env` by default. Set
+`CRIT_APP_ENV_FILE` in the shell to use another file, such as a protected file
+under `/etc` on the VPS. Keep secrets out of the image and Git. Use
+`docker compose logs` to read logs and `docker compose down` to stop the app;
+the host data directory is retained.
 
 If desired, see the wiki for more info on creating a local server.
 

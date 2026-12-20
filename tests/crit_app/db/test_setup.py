@@ -43,6 +43,21 @@ def test_initialize_database_is_idempotent(tmp_path: Path) -> None:
     assert table_count == len(CREATE_TABLE_STATEMENTS)
 
 
+def test_create_preserves_data_and_restores_blob_directories(tmp_path: Path) -> None:
+    """Reinitializing keeps saved records and recreates missing blob directories."""
+    db_uri = tmp_path / "reports.db"
+    blob_uri = tmp_path / "blobs"
+    setup.initialize_database(db_uri, blob_uri)
+    with closing(sqlite3.connect(db_uri)) as connection:
+        connection.execute("INSERT INTO access VALUES ('analysis', 'today')")
+        connection.commit()
+    (blob_uri / "party-analyses").rmdir()
+    setup.initialize_database(db_uri, blob_uri)
+    with closing(sqlite3.connect(db_uri)) as connection:
+        assert connection.execute("SELECT * FROM access").fetchall() == [("analysis", "today")]
+    assert (blob_uri / "party-analyses").is_dir()
+
+
 def test_main_creates_a_missing_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The setup command initializes the database and blobs when neither exists."""
     db_uri = tmp_path / "reports.db"
@@ -57,8 +72,8 @@ def test_main_creates_a_missing_setup(tmp_path: Path, monkeypatch: pytest.Monkey
     assert (blob_uri / "error-logs").is_dir()
 
 
-def test_main_does_nothing_if_database_already_exists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An existing database makes the setup command a no-op."""
+def test_main_rejects_incompatible_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An incompatible database is rejected without changing its contents."""
     db_uri = tmp_path / "reports.db"
     blob_uri = tmp_path / "blobs"
     blob_uri.mkdir()
@@ -72,7 +87,7 @@ def test_main_does_nothing_if_database_already_exists(tmp_path: Path, monkeypatc
 
     exit_code = setup.main([])
 
-    assert exit_code == 0
+    assert exit_code == 1
     assert existing_blob.read_text() == "keep this"
     with closing(sqlite3.connect(db_uri)) as connection:
         assert connection.execute("select name from sqlite_master where name = 'prior_data'").fetchone() == (
@@ -81,8 +96,8 @@ def test_main_does_nothing_if_database_already_exists(tmp_path: Path, monkeypatc
         assert connection.execute("select name from sqlite_master where name = 'encounter'").fetchone() is None
 
 
-def test_main_does_nothing_if_blob_path_already_exists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An existing blob path makes the setup command a no-op."""
+def test_main_creates_database_when_blob_path_exists(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An existing blob directory does not prevent database initialization."""
     db_uri = tmp_path / "reports.db"
     blob_uri = tmp_path / "blobs"
     blob_uri.mkdir()
@@ -92,8 +107,53 @@ def test_main_does_nothing_if_blob_path_already_exists(tmp_path: Path, monkeypat
     exit_code = setup.main([])
 
     assert exit_code == 0
-    assert not db_uri.exists()
+    assert db_uri.exists()
     assert blob_uri.is_dir()
+
+
+def test_verify_rejects_missing_database_without_creating_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify does not create a missing database."""
+    db_uri = tmp_path / "missing.db"
+    monkeypatch.setattr(setup, "DB_URI", db_uri)
+    assert setup.main(["verify"]) == 1
+    assert not db_uri.exists()
+
+
+def test_verify_accepts_current_schema(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify accepts a database created from the current schema."""
+    db_uri = tmp_path / "reports.db"
+    setup.initialize_database(db_uri, tmp_path / "blobs")
+    monkeypatch.setattr(setup, "DB_URI", db_uri)
+    assert setup.main(["verify"]) == 0
+
+
+def test_verify_rejects_schema_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing migration prevents both verification and initialization."""
+    db_uri = tmp_path / "reports.db"
+    blob_uri = tmp_path / "blobs"
+    setup.initialize_database(db_uri, blob_uri)
+    with closing(sqlite3.connect(db_uri)) as connection:
+        connection.execute("ALTER TABLE report DROP COLUMN job_build_index")
+        connection.commit()
+    monkeypatch.setattr(setup, "DB_URI", db_uri)
+    monkeypatch.setattr(setup, "BLOB_URI", blob_uri)
+    assert setup.main(["verify"]) == 1
+    assert setup.main(["create"]) == 1
+    with closing(sqlite3.connect(db_uri)) as connection:
+        assert "job_build_index" not in {row[1] for row in connection.execute("PRAGMA table_info(report)")}
+
+
+def test_create_reports_directory_write_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A storage write failure prevents startup."""
+    monkeypatch.setattr(setup, "DB_URI", tmp_path / "reports.db")
+    monkeypatch.setattr(setup, "BLOB_URI", tmp_path / "blobs")
+
+    def deny_write(directory: Path) -> None:
+        """Simulate a directory that cannot be written."""
+        raise PermissionError(f"Cannot write {directory}")
+
+    monkeypatch.setattr(setup, "_check_writable_directory", deny_write)
+    assert setup.main(["create"]) == 1
 
 
 def test_delete_setup_removes_database_sidecars_and_blobs(tmp_path: Path) -> None:

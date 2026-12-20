@@ -1,0 +1,66 @@
+services:
+  initialize:
+    image: crit-app:${APP_VERSION:-local}
+    build: .
+    entrypoint: ["/app/.venv/bin/python", "-m", "crit_app.db.setup"]
+    command: ["create"]
+    env_file:
+      - ${CRIT_APP_ENV_FILE:-.env}
+    environment:
+      DB_URI: /data/reports.db
+      BLOB_URI: /data/blobs
+      DASH_CACHE_DIR: /data/dash-cache
+    volumes:
+      - ${CRIT_APP_DATA_DIR:-./deploy-data}:/data
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    image: crit-app:${APP_VERSION:-local}
+    depends_on:
+      initialize:
+        condition: service_completed_successfully
+    env_file:
+      - ${CRIT_APP_ENV_FILE:-.env}
+    environment:
+      DB_URI: /data/reports.db
+      BLOB_URI: /data/blobs
+      DASH_CACHE_DIR: /data/dash-cache
+      SETUP_MODE: verify
+    volumes:
+      - ${CRIT_APP_DATA_DIR:-./deploy-data}:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dashboard:
+    image: crit-app:${APP_VERSION:-local}
+    depends_on:
+      initialize:
+        condition: service_completed_successfully
+    command: ["/app/.venv/bin/gunicorn", "-w", "1", "-b", "0.0.0.0:8001", "crit_app.errors_app:error_server"]
+    env_file:
+      - ${CRIT_APP_ENV_FILE:-.env}
+    environment:
+      DB_URI: /data/reports.db
+      BLOB_URI: /data/blobs
+      DASH_CACHE_DIR: /data/dash-cache
+      SETUP_MODE: verify
+    volumes:
+      - ${CRIT_APP_DATA_DIR:-./deploy-data}:/data
+    ports:
+      - "127.0.0.1:8001:8001"
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"

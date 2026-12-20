@@ -1,0 +1,23 @@
+# Send only the files needed to install and run the application.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!crit_app/
+!crit_app/**
+!fflogs_rotation/
+!fflogs_rotation/**
+!deploy/
+!deploy/start.sh
+
+# Keep local secrets, Python caches, databases, and SQLite sidecars out.
+**/.env
+**/.env.*
+**/__pycache__/
+**/*.pyc
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*

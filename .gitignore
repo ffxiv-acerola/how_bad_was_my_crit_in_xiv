@@ -164,6 +164,7 @@ cython_debug/
 scratch/
 
 data/*
+deploy-data/
 .vscode/
 ffxiv_stats/*
 cache/
