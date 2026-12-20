@@ -179,7 +179,7 @@ def quick_build_input(
                 dmc.Divider(),
                 dmc.Stack(
                     [
-                        dmc.Title("Quick build input", order=3),
+                        dmc.Title("Quick Build Input", order=3),
                         dmc.Text(
                             "Paste a link for each player, then fetch gearsets. You can also enter stats manually below.",
                             c="dimmed",
@@ -282,10 +282,10 @@ def quick_build_input(
                                 [
                                     dmc.Group(
                                         [
-                                            dmc.Title("Job builds", order=3),
+                                            dmc.Title("Job Builds", order=3),
                                             job_stats_guidance("party-job-stats-info"),
                                         ],
-                                        gap="xs",
+                                        gap=2,
                                         align="center",
                                     ),
                                     dmc.Button(
@@ -325,7 +325,7 @@ def quick_build_input(
                             ),
                             dmc.Stack(
                                 [
-                                    dmc.Title("Analyzing party members", order=5),
+                                    dmc.Title("Analyzing Party Members", order=5),
                                     dmc.Group(id="party-progress-jobs", gap="xs"),
                                     dmc.Progress(
                                         id="party-progress-bar",

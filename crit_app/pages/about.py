@@ -25,7 +25,7 @@ def layout() -> dmc.Container:
                 [
                     dmc.Title("About howbadwasmycritinxiv.com", order=2),
                     _section(
-                        "Does this account for...",
+                        "Does This Account for...",
                         dmc.Text(
                             "In most cases, yes. Damage variance due to different hit "
                             "types (normal, critical, direct, and critical-direct) are "
@@ -46,7 +46,7 @@ def layout() -> dmc.Container:
                         ),
                     ),
                     _section(
-                        "Why do I need to enter a job build?",
+                        "Why Do I Need to Enter a Job Build?",
                         dmc.Text(
                             "Your job build is needed to compute how much damage each "
                             "action does before any sort of damage variability as well "
@@ -57,11 +57,11 @@ def layout() -> dmc.Container:
                         ),
                     ),
                     _section(
-                        "Is there an example with everything already filled out?",
+                        "Is There an Example with Everything Already Filled Out?",
                         dmc.Anchor("Right here.", href=EXAMPLE_ANALYSIS_URL),
                     ),
                     _section(
-                        "Who is this site for?",
+                        "Who Is This Site for?",
                         dmc.Text(
                             [
                                 "This sort of analysis is most helpful to people who "
@@ -82,11 +82,11 @@ def layout() -> dmc.Container:
                         ),
                     ),
                     _section(
-                        "How are damage distributions calculated (short)?",
+                        "How Are Damage Distributions Calculated (Short)?",
                         dmc.Text("Lots of convolutions."),
                     ),
                     _section(
-                        "How are damage distributions calculated (longer)?",
+                        "How Are Damage Distributions Calculated (Longer)?",
                         math_layout,
                     ),
                 ],

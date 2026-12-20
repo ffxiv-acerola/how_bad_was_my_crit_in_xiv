@@ -10,7 +10,7 @@ PRIMARY_LINKS: tuple[tuple[str, str], ...] = (
     ("History", "/analysis_history"),
 )
 SECONDARY_LINKS: tuple[tuple[str, str], ...] = (
-    ("Supported encounters", "/compatibility"),
+    ("Supported Encounters", "/compatibility"),
     ("About", "/about"),
 )
 
@@ -45,7 +45,7 @@ def app_header() -> dmc.AppShellHeader:
         dmc.Group(
             [
                 dmc.Anchor(
-                    "How bad was my crit?",
+                    "How bad was my crit in FFXIV?",
                     href="/analysis",
                     fw=700,
                     underline="never",

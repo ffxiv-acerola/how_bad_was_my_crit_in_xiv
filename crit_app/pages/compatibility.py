@@ -11,12 +11,12 @@ from crit_app.game_data.encounters import (
     supported_encounters_by_expansion,
 )
 
-dash.register_page(__name__, path="/compatibility", name="Supported encounters")
+dash.register_page(__name__, path="/compatibility", name="Supported Encounters")
 
 CONTENT_TYPE_LABELS: dict[ContentType, str] = {
     ContentType.ULTIMATE: "Ultimates",
     ContentType.RAID: "Savage",
-    ContentType.EXTREME: "Extreme trials",
+    ContentType.EXTREME: "Extreme Trials",
     ContentType.UNREAL: "Unreal",
 }
 
@@ -67,7 +67,7 @@ def _expansion_panel(
     """Render one expansion's supported tables and unsupported notes."""
     sections: list[object] = []
     for content_type, specs in by_type.items():
-        sections.append(dmc.Title(CONTENT_TYPE_LABELS[content_type], order=5))
+        sections.append(dmc.Title(CONTENT_TYPE_LABELS[content_type], order=4))
         sections.append(_encounter_table(specs))
     unsupported = UNSUPPORTED_CONTENT.get(expansion)
     if unsupported:
@@ -76,7 +76,7 @@ def _expansion_panel(
         )
     return dmc.AccordionItem(
         [
-            dmc.AccordionControl(expansion.value),
+            dmc.AccordionControl(dmc.Title(expansion.value, order=3)),
             dmc.AccordionPanel(dmc.Stack(sections)),
         ],
         value=expansion.value,
@@ -90,7 +90,7 @@ def layout() -> dmc.Container:
         dmc.Paper(
             dmc.Stack(
                 [
-                    dmc.Title("Supported encounters", order=2),
+                    dmc.Title("Supported Encounters", order=2),
                     dmc.Text("Analyses are supported for the following encounters:"),
                     dmc.Accordion(
                         [

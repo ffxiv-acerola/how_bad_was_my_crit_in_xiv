@@ -49,7 +49,7 @@ def party_result_card(saved: SavedPartyAnalysis) -> dmc.Paper:
             [
                 dmc.Group(
                     [
-                        dmc.Title("Party crit RNG results", order=2),
+                        dmc.Title("Party Crit RNG Results", order=2),
                         dmc.CopyButton(
                             "Copy analysis link",
                             id={"type": "analysis-copy", "analysis_id": analysis_id},
@@ -61,10 +61,7 @@ def party_result_card(saved: SavedPartyAnalysis) -> dmc.Paper:
                     ],
                     justify="space-between",
                 ),
-                dmc.Text(
-                    f"{encounter_title(encounter)} · {phase_label}",
-                    c="var(--mantine-color-text)",
-                ),
+                dmc.Title(f"{encounter_title(encounter)} · {phase_label}", order=3),
                 dmc.Text(rotation_percentile_text(result.percentile)),
                 dmc.Group(
                     [
@@ -96,7 +93,7 @@ def party_result_card(saved: SavedPartyAnalysis) -> dmc.Paper:
                 *(
                     [
                         dmc.Divider(),
-                        dmc.Title("Kill time analysis", order=3),
+                        dmc.Title("Kill Time Analysis", order=3),
                         dmc.Text(
                             "Chance of dealing at least the observed total damage by each kill time, assuming the same rotation up to that point. Probabilities are shown on a logarithmic scale.",
                             size="sm",
@@ -111,7 +108,7 @@ def party_result_card(saved: SavedPartyAnalysis) -> dmc.Paper:
                     else []
                 ),
                 dmc.Divider(),
-                dmc.Title("Player analysis breakdown", order=3),
+                dmc.Title("Player Analysis Breakdown", order=3),
                 dmc.Group(
                     [
                         dmc.Select(
@@ -132,6 +129,8 @@ def party_result_card(saved: SavedPartyAnalysis) -> dmc.Paper:
                                 "analysis_id": analysis_id,
                             },
                             href=f"/analysis/{options[0]['value']}",
+                            target="_blank",
+                            anchorProps={"rel": "noopener noreferrer"},
                             size="sm",
                         ),
                     ],

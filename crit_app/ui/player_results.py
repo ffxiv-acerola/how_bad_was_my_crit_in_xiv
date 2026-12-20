@@ -365,9 +365,9 @@ def player_result_summary(
         details = _interpretation_details(percentile, actual_dps, distribution)
         breakdown_text = dmc.Stack(
             [
-                dmc.Title("Crit RNG analysis breakdown", order=2),
+                dmc.Title("Crit RNG Analysis Breakdown", order=2),
                 dmc.Text(
-                    "The tabs below shows how your DPS compares against the theoretical DPS distribution for your rotation and for each action."
+                    "The tabs below show how your DPS compares against the theoretical DPS distribution for your rotation and for each action."
                 ),
             ]
         )

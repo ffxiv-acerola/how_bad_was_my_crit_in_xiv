@@ -29,12 +29,14 @@ def job_stats_guidance(button_id: str) -> dmc.Tooltip:
     """Create the shared, accessible stat-entry guidance tooltip."""
     return dmc.Tooltip(
         dmc.ActionIcon(
-            children=DashIconify(icon="tabler:info-circle", width=16),
+            children=DashIconify(
+                icon="tabler:info-circle", width=16, style={"display": "block"}
+            ),
             id=button_id,
             buttonProps={"aria-label": "Job stat input guidance"},
             variant="subtle",
             color="gray",
-            size="sm",
+            size=20,
         ),
         label=dmc.List(
             [
@@ -102,12 +104,12 @@ def _create_stat_grid(
         [
             dmc.Group(
                 [
-                    dmc.Title("Job stats", order=3),
+                    dmc.Title("Job Stats", order=3),
                     job_stats_guidance("job-stats-info"),
                     dmc.Box(id="loaded-gearset-badge"),
                 ],
                 align="center",
-                gap="xs",
+                gap=2,
             ),
             dmc.Grid(
                 [
@@ -204,10 +206,10 @@ def player_analysis_job_build(
         [
             dmc.Stack(
                 [
-                    dmc.Title("Player analysis", order=1),
+                    dmc.Title("Player Analysis", order=1),
                     dmc.Text("Analyze damage variability for a single player."),
                     dmc.Divider(),
-                    dmc.Title("Select a role and enter gearset", order=3),
+                    dmc.Title("Select a Role and Enter Gearset", order=3),
                     dmc.Text(
                         "A gearset must be fully entered before a log can be "
                         "analyzed. You can load a build from an etro.gg / "

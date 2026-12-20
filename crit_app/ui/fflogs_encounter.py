@@ -202,6 +202,7 @@ def party_fflogs_encounter_card(
                                         dmc.Text("Edit analysis inputs", fw=500),
                                         dmc.Text(
                                             summary,
+                                            fw=700,
                                             c="var(--mantine-color-text)",
                                             size="sm",
                                         )
@@ -298,7 +299,7 @@ def fflogs_encounter_card(
             ),
             dmc.Stack(
                 [
-                    dmc.Title("Enter log to analyze"),
+                    dmc.Title("Enter Log to Analyze", order=2),
                     dmc.Grid(
                         [
                             dmc.GridCol(
@@ -341,11 +342,13 @@ def fflogs_encounter_card(
                     ),
                     dmc.Group(
                         [
-                            dmc.Title("Select a job", order=4),
+                            dmc.Title("Select a Job", order=4),
                             dmc.Tooltip(
                                 dmc.ActionIcon(
                                     children=DashIconify(
-                                        icon="tabler:info-circle", width=16
+                                        icon="tabler:info-circle",
+                                        width=16,
+                                        style={"display": "block"},
                                     ),
                                     id="job-select-info",
                                     buttonProps={
@@ -353,7 +356,7 @@ def fflogs_encounter_card(
                                     },
                                     variant="subtle",
                                     color="gray",
-                                    size="sm",
+                                    size=20,
                                 ),
                                 label="Use the role selector to analyze jobs in another role.",
                                 withArrow=True,
@@ -362,7 +365,7 @@ def fflogs_encounter_card(
                             ),
                         ],
                         align="center",
-                        gap="xs",
+                        gap=2,
                     ),
                     dmc.Box(
                         job_selection(encounter, selected_role, selected_player_id),

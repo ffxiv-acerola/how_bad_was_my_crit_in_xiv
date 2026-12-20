@@ -98,7 +98,7 @@ def test_mobile_navigation_fits_header_and_exposes_links(browser_server, checked
         "return r.left >= 0 && r.right <= innerWidth && r.top >= h.top && r.bottom <= h.bottom; })"
     )
     page.get_by_role("button", name="More pages").click()
-    for label in ("Analyze", "Party Analysis", "History", "Supported encounters", "About", "Discord", "GitHub"):
+    for label in ("Analyze", "Party Analysis", "History", "Supported Encounters", "About", "Discord", "GitHub"):
         expect(page.get_by_role("menuitem", name=label, exact=True)).to_be_visible()
 
 
@@ -325,7 +325,7 @@ def test_party_quick_build_pastes_multiple_links_and_prepares_analysis(
     status = page.locator("#party-progress-status")
     expect(status).to_contain_text("Analyzing", timeout=10_000)
     page.wait_for_url("**/party_analysis/*", timeout=20_000)
-    expect(page.get_by_role("heading", name="Party crit RNG results")).to_be_visible()
+    expect(page.get_by_role("heading", name="Party Crit RNG Results")).to_be_visible()
     expect(page.locator("#party-rotation-dps-graph")).to_be_visible()
     expect(page.locator("#rotation-dps-graph")).to_be_visible()
     expect(page.get_by_role("link", name="Open player analysis")).to_have_attribute("href", re.compile(r"/analysis/.+"))
