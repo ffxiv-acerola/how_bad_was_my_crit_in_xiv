@@ -314,20 +314,6 @@ wheels = [
 ]
 
 [[package]]
-name = "dash-auth"
-version = "2.3.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "dash" },
-    { name = "flask" },
-    { name = "werkzeug" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/8b/8a/27c2bfb5f9fa97acedce529f859fab4ad2bae805d3a7f2b87c251ff8a6ee/dash_auth-2.3.0.tar.gz", hash = "sha256:72df43248c15e121f8d5d710981e880deb2df546b564f2951a10ca50d7d92f6d", size = 17727, upload-time = "2024-03-19T01:37:41.275Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/19/42/d636affcd8074f7f48156a99d8854e5be951d8601dcb4178231c92c988d1/dash_auth-2.3.0-py3-none-any.whl", hash = "sha256:2fa72d4ee128b4f9cf0c958157a986ffcd0b93d43b54d64e3cef5976ab7e0abe", size = 14428, upload-time = "2024-03-19T01:37:37.878Z" },
-]
-
-[[package]]
 name = "dash-iconify"
 version = "0.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -585,7 +571,6 @@ source = { editable = "." }
 dependencies = [
     { name = "dash", extra = ["diskcache"] },
     { name = "dash-ag-grid" },
-    { name = "dash-auth" },
     { name = "dash-iconify" },
     { name = "dash-mantine-components" },
     { name = "ffxiv-stats" },
@@ -625,7 +610,6 @@ local = [
 requires-dist = [
     { name = "dash", extras = ["diskcache"], specifier = ">=4.5,<5.0" },
     { name = "dash-ag-grid", specifier = ">=35.3.0" },
-    { name = "dash-auth", specifier = ">=2.3.0,<3.0.0" },
     { name = "dash-iconify", specifier = ">=0.1.2" },
     { name = "dash-mantine-components", specifier = ">=3.0.0,<4.0.0" },
     { name = "ffxiv-stats", specifier = "==0.6.1" },

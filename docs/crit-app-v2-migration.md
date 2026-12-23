@@ -9,9 +9,9 @@ code remains available to migrate existing users and saved analyses.
 
 - Verify the application, rotation, migration, and browser tests pass. See the
   [test suite guide](../tests/README.md).
-- Configure the new application's environment using `.env.example`, including
-  the error dashboard credentials and a writable DiskCache directory shared by
-  Gunicorn workers.
+- Configure the new application's environment using `.env.example`, and ensure
+  the Gunicorn workers share a writable DiskCache directory. Restrict dashboard
+  access through the deployment's web server or network configuration.
 - Rehearse the migration on a recent copy of the production database.
 - Stop all application writers and retain consistent backups of the production
   database and blob directory. Keep the deployed v1 revision available for

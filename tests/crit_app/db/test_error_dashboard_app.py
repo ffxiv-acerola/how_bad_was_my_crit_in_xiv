@@ -1,4 +1,4 @@
-"""Tests for the isolated error dashboard's authentication and callback."""
+"""Tests for the isolated error dashboard's routes and callbacks."""
 
 import importlib
 import os
@@ -7,6 +7,7 @@ import subprocess
 import sys
 from contextlib import closing
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from dash import no_update
@@ -18,53 +19,48 @@ from crit_app.ui.error_dashboard import error_chart
 
 
 @pytest.fixture
-def dashboard(monkeypatch):
-    """Load the separate app with test-only credentials."""
-    monkeypatch.setenv("ERROR_DASHBOARD_USERNAME", "dashboard-test")
-    monkeypatch.setenv("ERROR_DASHBOARD_PASSWORD", "test-password")
-    monkeypatch.setenv("DASH_AUTH_SECRET", "test-secret")
+def dashboard():
+    """Load the separate error dashboard app."""
     return importlib.import_module("crit_app.errors_app")
 
 
-def test_dashboard_requires_authentication(monkeypatch):
-    """The dashboard, layout, and callback endpoint require credentials."""
-    monkeypatch.setenv("ERROR_DASHBOARD_USERNAME", "dashboard-test")
-    monkeypatch.setenv("ERROR_DASHBOARD_PASSWORD", "test-password")
-    monkeypatch.setenv("DASH_AUTH_SECRET", "test-secret")
+def test_dashboard_serves_requests_without_credentials(monkeypatch: pytest.MonkeyPatch, dashboard_errors: Path) -> None:
+    """The dashboard and sync callback are accessible without application credentials."""
+    monkeypatch.delenv("ERROR_DASHBOARD_USERNAME", raising=False)
+    monkeypatch.delenv("ERROR_DASHBOARD_PASSWORD", raising=False)
+    monkeypatch.delenv("DASH_AUTH_SECRET", raising=False)
+    monkeypatch.setenv("DB_URI", str(dashboard_errors))
     code = """
-import base64
 from crit_app.errors_app import error_server
 client = error_server.test_client()
-credentials = base64.b64encode(b'dashboard-test:test-password').decode()
 for path in ('/errors/', '/errors/_dash-layout', '/errors/_dash-dependencies'):
-    assert client.get(path).status_code == 401
-    assert client.get(path, headers={'Authorization': f'Basic {credentials}'}).status_code == 200
-assert client.post('/errors/_dash-update-component', json={}).status_code == 401
+    assert client.get(path).status_code == 200
+dependencies = client.get('/errors/_dash-dependencies').get_json()
+sync = next(dependency for dependency in dependencies if dependency['inputs'] == [
+    {'id': 'sync-errors', 'property': 'n_clicks'}
+])
+response = client.post('/errors/_dash-update-component', json={
+    'output': sync['output'],
+    'outputs': [
+        {'id': 'errors-grid', 'property': 'rowData'},
+        {'id': 'error-snapshot', 'property': 'data'},
+        {'id': 'error-run-chart', 'property': 'figure'},
+        {'id': 'sync-message', 'property': 'children'},
+        {'id': 'sync-message', 'property': 'color'},
+        {'id': 'sync-message', 'property': 'hide'},
+    ],
+    'inputs': [{'id': 'sync-errors', 'property': 'n_clicks', 'value': None}],
+    'state': [
+        {'id': 'errors-grid', 'property': 'rowData', 'value': []},
+        {'id': 'error-snapshot', 'property': 'data', 'value': None},
+    ],
+    'changedPropIds': [],
+})
+assert response.status_code == 200
+assert len(response.get_json()['response']['errors-grid']['rowData']) == 2
 """
     result = subprocess.run([sys.executable, "-c", code], env=os.environ.copy(), capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-
-
-@pytest.mark.parametrize(
-    "setting",
-    ["ERROR_DASHBOARD_USERNAME", "ERROR_DASHBOARD_PASSWORD", "DASH_AUTH_SECRET"],
-    ids=["username", "password", "secret"],
-)
-def test_dashboard_rejects_missing_auth_settings(monkeypatch, setting):
-    """The private server refuses to start without each authentication setting."""
-    monkeypatch.setenv("ERROR_DASHBOARD_USERNAME", "dashboard-test")
-    monkeypatch.setenv("ERROR_DASHBOARD_PASSWORD", "test-password")
-    monkeypatch.setenv("DASH_AUTH_SECRET", "test-secret")
-    monkeypatch.delenv(setting)
-    result = subprocess.run(
-        [sys.executable, "-c", "import crit_app.errors_app"],
-        env=os.environ.copy(),
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode != 0
-    assert f"Missing required setting: {setting}" in result.stderr
-    assert "test-password" not in result.stderr
 
 
 def test_callback_syncs_only_edited_rows_and_pulls_new_errors(dashboard, dashboard_errors):

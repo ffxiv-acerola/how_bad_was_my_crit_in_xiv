@@ -1,14 +1,12 @@
-"""Standalone password-protected dashboard for analysis errors."""
+"""Standalone administrative dashboard for analysis errors."""
 
 import logging
-import os
 import sqlite3
 from pathlib import Path
 from typing import cast
 
 import dash
 import dash_ag_grid as dag
-import dash_auth
 import dash_mantine_components as dmc
 from dash import Input, Output, State, dcc, html, no_update
 from dash._dash_renderer import _set_react_version
@@ -38,26 +36,6 @@ errors_app = dash.Dash(
 errors_app.title = "Error dashboard"
 error_server = cast(Flask, errors_app.server)
 
-
-def required_auth_setting(name: str) -> str:
-    """Return a required dashboard authentication setting."""
-    value = os.environ.get(name)
-    if value is None or not value.strip():
-        raise ValueError(f"Missing required setting: {name}")
-    return value
-
-
-secret = required_auth_setting("DASH_AUTH_SECRET")
-error_server.secret_key = secret
-auth = dash_auth.BasicAuth(
-    errors_app,
-    {
-        required_auth_setting("ERROR_DASHBOARD_USERNAME"): required_auth_setting(
-            "ERROR_DASHBOARD_PASSWORD"
-        )
-    },
-    secret_key=secret,
-)
 
 errors_app.layout = dmc.MantineProvider(
     dmc.Container(

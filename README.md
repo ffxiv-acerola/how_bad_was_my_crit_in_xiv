@@ -36,9 +36,7 @@ Run application and maintenance commands from the repository root.
 | `REACT_VERSION` | `19.2.4` | `19.2.4` | React version used by Dash. |
 | `LOG_LEVEL` | `INFO` | `INFO` | Python logging level. |
 | `WEB_CONCURRENCY` | — | `9` | Application Gunicorn worker count. The dashboard uses one worker. |
-| `ERROR_DASHBOARD_USERNAME` | Dashboard only | Required | Dashboard login username. |
-| `ERROR_DASHBOARD_PASSWORD` | Dashboard only | Required | Dashboard login password. |
-| `DASH_AUTH_SECRET` | Dashboard only | Required | Random secret for dashboard authentication. |
+| `ENABLE_ERROR_DASHBOARD` | — | `true` | Start the error dashboard Gunicorn server. |
 
 **Upgrading an existing database from v1:** Run the [database migration](docs/crit-app-v2-migration.md)
 before starting the application. All retained player and party analyses need to
@@ -63,21 +61,49 @@ on port 8051 at `/errors/`.
 ### Docker image
 
 The Docker image initializes or verifies storage at startup and runs both
-Gunicorn servers under Supervisor in a single container. Supply the FFLogs token
-and dashboard credentials in `.env` or the shell, then build and start the app.
+Gunicorn servers under Supervisor in a single container by default. Build the
+image from the repository root using the version in `pyproject.toml`.
 
 ```sh
-sh deploy/up.sh
+docker build -t "crit-app:$(uv version --short)" .
 ```
 
-The script tags the image as `crit-app:<version>` using the version in
-`pyproject.toml`. Increment the project version for each release.
+Increment the project version for each release.
 
-The [Compose file](compose.yaml) publishes ports 8000 (application) and 8001
-(dashboard) on localhost and mounts `./deploy-data` at `/data` in the container.
-Set `CRIT_APP_DATA_DIR` to change the host storage directory and
-`COMPOSE_ENV_FILES` to change the environment file used by Compose. The image
-defines its internal storage paths, and Compose configures log rotation.
+#### Example Compose deployment
+
+Use the image tag from your build and supply `FFLOGS_TOKEN` in `.env` or the
+shell. Adjust the host volume and port bindings for your deployment.
+
+```yaml
+services:
+  app:
+    image: crit-app:7.5.6.2
+    environment:
+      FFLOGS_TOKEN: ${FFLOGS_TOKEN:?Set FFLOGS_TOKEN}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-9}
+      # Set to false for non-production use.
+      ENABLE_ERROR_DASHBOARD: "${ENABLE_ERROR_DASHBOARD:-true}"
+    volumes:
+      - ./deploy-data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8001:8001"
+    restart: unless-stopped
+    stop_grace_period: 75s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+```
+
+Save the configuration as `compose.yaml` in your deployment directory and run
+`docker compose up -d`. The app is served on port 8000 and the error dashboard
+on port 8001 when enabled.
+
+The error dashboard reads from error tables in the application database to surface errors in a more human readable way for operational monitoring. This dashboard is generally not needed for non-production use. Restrict access to port 8001 if using in a production setting.
 
 ## Patch updates
 

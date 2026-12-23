@@ -17,7 +17,8 @@ ENV DB_URI=/data/reports.db \
     DASH_CACHE_DIR=/data/dash-cache \
     DASH_DEBUG=false \
     LOG_LEVEL=INFO \
-    WEB_CONCURRENCY=9
+    WEB_CONCURRENCY=9 \
+    ENABLE_ERROR_DASHBOARD=true
 
 EXPOSE 8000 8001
 

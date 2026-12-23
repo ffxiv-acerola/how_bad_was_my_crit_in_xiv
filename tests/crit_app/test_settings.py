@@ -172,9 +172,6 @@ def test_blank_react_version_is_rejected(isolated_project: Path) -> None:
 def test_apps_use_configured_react_version(monkeypatch: pytest.MonkeyPatch, module: str) -> None:
     """Both Dash entry points pass the configured version to the renderer."""
     monkeypatch.setenv("REACT_VERSION", "18.3.1")
-    monkeypatch.setenv("ERROR_DASHBOARD_USERNAME", "dashboard-test")
-    monkeypatch.setenv("ERROR_DASHBOARD_PASSWORD", "test-password")
-    monkeypatch.setenv("DASH_AUTH_SECRET", "test-secret")
     code = (
         "import dash._dash_renderer as renderer; "
         "versions = []; renderer._set_react_version = versions.append; "

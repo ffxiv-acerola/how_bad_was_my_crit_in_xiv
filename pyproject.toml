@@ -18,7 +18,6 @@ dependencies = [
     "scipy>=1.14.1, <2.0.0",
     "gunicorn>=23.0.0, <24.0.0",
     "pyarrow>=17.0.0, <18.0.0",
-    "dash-auth>=2.3.0, <3.0.0",
     "pydantic>=2.14.1",
     "dash-mantine-components>=3.0.0, <4.0.0",
     "requests>=2.32.4",
