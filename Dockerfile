@@ -3,13 +3,24 @@ FROM ghcr.io/astral-sh/uv:python3.12-trixie-slim
 
 WORKDIR /app
 
+# Manage both Gunicorn servers within the container.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends supervisor \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install the application and its locked production dependencies.
 COPY . /app
 RUN uv sync --locked --no-dev
 
-# Document the public app and private dashboard ports.
+ENV DB_URI=/data/reports.db \
+    BLOB_URI=/data/blobs \
+    DASH_CACHE_DIR=/data/dash-cache \
+    DASH_DEBUG=false \
+    LOG_LEVEL=INFO \
+    WEB_CONCURRENCY=9
+
 EXPOSE 8000 8001
 
-# Check storage before starting the public app; Compose can override the command.
+# Prepare shared storage before starting both Gunicorn servers.
 ENTRYPOINT ["/bin/sh", "/app/deploy/start.sh"]
-CMD ["/app/.venv/bin/gunicorn", "-w", "5", "-b", "0.0.0.0:8000", "crit_app.app:server"]
+CMD ["/usr/bin/supervisord", "-c", "/app/deploy/supervisord.conf"]

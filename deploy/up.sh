@@ -7,4 +7,4 @@ APP_VERSION=$(uv version --short)
 export APP_VERSION
 
 echo "Building and starting crit-app:${APP_VERSION}"
-exec docker compose up --build -d
+exec docker compose up --build -d --remove-orphans

@@ -9,6 +9,7 @@
 !fflogs_rotation/**
 !deploy/
 !deploy/start.sh
+!deploy/supervisord.conf
 
 # Keep local secrets, Python caches, databases, and SQLite sidecars out.
 **/.env
