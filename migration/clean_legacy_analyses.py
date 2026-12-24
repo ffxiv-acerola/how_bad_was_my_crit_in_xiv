@@ -1,4 +1,4 @@
-"""Clean invalid legacy analyses and repair Limit Break encounter durations."""
+"""Create a migrated copy of a legacy analysis database."""
 
 import argparse
 import logging
@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from pydantic import ValidationError
 
@@ -543,17 +544,32 @@ def migrate(db: sqlite3.Connection) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the cleanup against an existing database supplied on the command line."""
+    """Publish a verified SQLite backup without overwriting an existing file."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("database", type=Path, help="existing SQLite database to read")
     parser.add_argument(
-        "database", type=Path, help="existing SQLite database to migrate"
+        "-o",
+        "--output",
+        type=Path,
+        help="new database path (default: NAME-migrated.EXT)",
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    uri = args.database.resolve().as_uri() + "?mode=rw"
-    with closing(sqlite3.connect(uri, uri=True)) as db:
-        migrate(db)
-    print("Legacy analysis cleanup committed.")
+    source = args.database
+    output = args.output or source.with_name(f"{source.stem}-migrated{source.suffix}")
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+
+    uri = source.resolve().as_uri() + "?mode=ro"
+    with TemporaryDirectory(dir=output.parent) as directory:
+        staged = Path(directory) / "migration.db"
+        with closing(sqlite3.connect(staged)) as db:
+            with closing(sqlite3.connect(uri, uri=True)) as original:
+                original.backup(db)
+            migrate(db)
+        # Publish atomically, even if another process created the output meanwhile.
+        output.hardlink_to(staged)
+    print(f"Migrated database created at {output}")
     return 0
 
 

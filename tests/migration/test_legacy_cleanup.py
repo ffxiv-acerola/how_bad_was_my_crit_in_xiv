@@ -9,7 +9,7 @@ import pytest
 from crit_app.db import connection
 from crit_app.db.schema import create_player_error_table, create_report_table, create_tables
 from crit_app.game_data import JOB_SPECS, STAT_INPUTS, Job, Role, Stats
-from migration.clean_legacy_analyses import MigrationVerificationError, migrate
+from migration.clean_legacy_analyses import MigrationVerificationError, main, migrate
 
 
 @pytest.fixture
@@ -79,6 +79,35 @@ def _run_cleanup(path: Path) -> None:
     """Execute the migration against a temporary production-schema DB."""
     with sqlite3.connect(path) as db:
         migrate(db)
+
+
+def test_cli_migrates_a_copy(app_database: Path):
+    """The default output contains migrated data and the source stays byte-identical."""
+    update_report_table(_report("valid"))
+    original = app_database.read_bytes()
+    assert main([str(app_database)]) == 0
+    assert app_database.read_bytes() == original
+    with sqlite3.connect(app_database.with_name("test-migrated.db")) as db:
+        assert db.execute("SELECT player_id, redo_rotation_flag FROM report").fetchone() == (900, 1)
+
+
+def test_cli_preserves_existing_output(app_database: Path):
+    """An explicit destination cannot overwrite an existing file."""
+    output = app_database.with_name("existing.db")
+    output.write_bytes(b"existing")
+    with pytest.raises(FileExistsError):
+        main([str(app_database), "--output", str(output)])
+    assert output.read_bytes() == b"existing"
+
+
+def test_cli_discards_failed_copy(app_database: Path):
+    """An unresolved player leaves no migrated database and preserves the source."""
+    update_report_table(_report("missing"))
+    original = app_database.read_bytes()
+    with pytest.raises(MigrationVerificationError):
+        main([str(app_database)])
+    assert app_database.read_bytes() == original
+    assert not app_database.with_name("test-migrated.db").exists()
 
 
 def _seed_split_robin(database):
