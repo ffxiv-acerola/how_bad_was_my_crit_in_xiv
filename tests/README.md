@@ -22,14 +22,12 @@ uv run pytest -q tests/migration
 
 uv sync --group browser
 uv run --group browser playwright install chromium
-uv run --group browser pytest -q tests/crit_app/e2e --run-browser
+just test-browser
 ```
 
 The browser suite is skipped unless `--run-browser` is supplied. CI runs it
-separately.
-
-Local exploratory tests under the Git-ignored `tests/devtools/` directory are
-excluded from default test discovery.
+separately. The `test-browser` recipe passes the flag and forwards any extra
+arguments to pytest, such as `just test-browser -k party`.
 
 Fixtures shared by v2 tests live in `crit_app/conftest.py`; narrower
 fixtures stay in the relevant subdirectory's `conftest.py`. `tests/conftest.py`

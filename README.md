@@ -103,7 +103,7 @@ Save the configuration as `compose.yaml` in your deployment directory and run
 `docker compose up -d`. The app is served on port 8000 and the error dashboard
 on port 8001 when enabled.
 
-The error dashboard reads from error tables in the application database to surface errors in a more human readable way for operational monitoring. This dashboard is generally not needed for non-production use. Restrict access to port 8001 if using in a production setting.
+The error dashboard reads from error tables in the application database to surface errors in a more human readable way for operational monitoring. This dashboard is generally not needed for non-production use. The error dashboard is ran on port 8001, which can have a different access policy if used in a production setting.
 
 ## Patch updates
 

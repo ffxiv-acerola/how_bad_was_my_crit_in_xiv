@@ -2,6 +2,11 @@
 default:
     just --list
 
+# Run the opt-in Playwright browser tests.
+[positional-arguments]
+test-browser *flags:
+    uv run --group browser pytest tests/crit_app/e2e --run-browser "$@"
+
 # Create the database tables and blob directories if they are missing.
 db-setup:
     uv run python -m crit_app.db.setup

@@ -392,8 +392,8 @@ def test_party_build_accordion_groups_roles_and_allows_stat_entry(browser_server
     expect(page.get_by_text("Do not include the party composition bonus in main stat.")).to_be_visible()
     first_player = builds.get_by_role("button", name=re.compile("Browser Tester"))
     expect(first_player).to_contain_text("Incomplete")
-    expect(builds.get_by_role("heading")).to_have_text(
-        ["Job builds", "Tank", "Healer", "Melee", "Physical Ranged", "Magical Ranged"]
+    expect(builds.get_by_role("heading", level=4)).to_have_text(
+        ["Tank", "Healer", "Melee", "Physical Ranged", "Magical Ranged"]
     )
     expect(page.get_by_role("button", name="Fetch gearsets")).to_be_enabled()
     for name in ["Tank Tester", "Healer Tester", "Browser Tester", "Second Tester", "Ranged Tester", "Caster Tester"]:
