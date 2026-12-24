@@ -1,13 +1,44 @@
 name: CI Pipeline
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
 
 jobs:
+  check-vps-connectivity:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+    - name: Join Tailscale
+      uses: tailscale/github-action@v4
+      with:
+        oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+        audience: ${{ secrets.TS_AUDIENCE }}
+        tags: tag:crit-site-ci
+
+    - name: Check VPS SSH port
+      env:
+        SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      run: |
+        : "${SERVER_HOST:?Set SERVER_HOST to the VPS Tailscale IP or hostname}"
+        for attempt in {1..10}; do
+          if nc -z -w 3 "$SERVER_HOST" 22; then
+            echo "VPS SSH port is reachable."
+            exit 0
+          fi
+          sleep 3
+        done
+        echo "Could not reach the VPS on TCP port 22." >&2
+        exit 1
+
   test:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     env:
       PYTHONPATH: ${{ github.workspace }}
@@ -29,6 +60,7 @@ jobs:
       run: uv run pytest --junitxml=pytest-results.xml --cov --cov-report=xml --cov-report=html
 
   browser:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v3
