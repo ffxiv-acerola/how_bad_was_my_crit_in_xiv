@@ -18,6 +18,8 @@ from crit_app.player_analysis.calculation.dps_distribution import (
     percentile_cdf,
 )
 from crit_app.player_analysis.persistence.load import SavedPlayerAnalysis
+from crit_app.ui.fflogs_encounter import fflogs_encounter_card
+from crit_app.ui.job_stats import player_analysis_job_build
 
 logger = logging.getLogger(__name__)
 
@@ -421,4 +423,89 @@ def make_rotation_percentile_table(
                 "Various DPS values and their associated percentiles. Actual DPS and percentile is highlighed in red."
             ),
         ]
+    )
+
+
+def saved_player_results(
+    saved: SavedPlayerAnalysis, *, analysis_id: str
+) -> dmc.Container:
+    """Render the saved build, encounter, and player results together."""
+    encounter_selection = saved.encounter_selection
+    encounter = encounter_selection.encounter
+    player = encounter_selection.player
+    rotation_result = saved_rotation_result(saved)
+    return dmc.Container(
+        dmc.Stack(
+            [
+                player_analysis_job_build(
+                    saved.job_build, saved_analysis_id=analysis_id
+                ),
+                fflogs_encounter_card(saved.encounter_selection),
+                dmc.Paper(
+                    dmc.Stack(
+                        [
+                            player_result_summary(
+                                player_name=player.player_name,
+                                percentile=(
+                                    rotation_result[1]
+                                    if rotation_result is not None
+                                    else None
+                                ),
+                                actual_dps=(
+                                    rotation_result[0]
+                                    if rotation_result is not None
+                                    else None
+                                ),
+                                distribution=(
+                                    saved.distribution
+                                    if rotation_result is not None
+                                    else None
+                                ),
+                                analysis_id=analysis_id,
+                                xivanalysis_url=(
+                                    f"https://xivanalysis.com/fflogs/"
+                                    f"{encounter.encounter_url.report_id}/"
+                                    f"{encounter.fight_id_resolved}/{player.player_id}"
+                                ),
+                            ),
+                            player_result_tabs(saved),
+                        ]
+                    ),
+                    withBorder=True,
+                    shadow="sm",
+                    radius="md",
+                    p="xl",
+                ),
+            ]
+        ),
+        size="xl",
+        py="xl",
+    )
+
+
+def player_analysis_not_found() -> dmc.Container:
+    """Show a missing analysis link with a way back home."""
+    return dmc.Container(
+        dmc.Stack(
+            [
+                dmc.Title("404 Not Found"),
+                dmc.Text("This analysis link does not exist."),
+                dmc.Anchor("Return home", href="/"),
+            ]
+        ),
+        size="xl",
+        py="xl",
+    )
+
+
+def player_analysis_unavailable(message: str) -> dmc.Container:
+    """Display a safe error message for an unavailable analysis."""
+    return dmc.Container(
+        dmc.Alert(
+            message,
+            color="red",
+            title="Analysis unavailable",
+        ),
+        size="xl",
+        py="xl",
     )

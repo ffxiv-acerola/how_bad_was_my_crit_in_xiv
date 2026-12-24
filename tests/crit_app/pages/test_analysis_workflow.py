@@ -276,12 +276,29 @@ def test_blank_page_enables_default_gearset() -> None:
     assert _find_component(layout(), "gearset-apply-default").data is True
 
 
-def test_saved_page_restores_form_and_records_access(monkeypatch, results_data) -> None:
+@pytest.fixture
+def saved_record(monkeypatch):
+    """Supply an unflagged report for saved-page rendering tests."""
+    record = SimpleNamespace(redo_rotation_flag=0, redo_dps_pdf_flag=0)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_analysis_record", lambda _: record)
+
+
+@pytest.mark.parametrize("rotation, distribution", [(1, 0), (0, 1), (1, 1)], ids=["rotation", "distribution", "both"])
+def test_saved_page_shows_status_before_recompute(monkeypatch, rotation, distribution) -> None:
+    """Render feedback before either flagged result is rebuilt."""
+    record = SimpleNamespace(redo_rotation_flag=rotation, redo_dps_pdf_flag=distribution)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_analysis_record", lambda _: record)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_results", lambda _: pytest.fail("Rerun blocked layout"))
+    page = layout("saved-id")
+    assert "Running your analysis again" in str(page.to_plotly_json())
+
+
+def test_saved_page_restores_form_and_records_access(monkeypatch, saved_record, results_data) -> None:
     """Hydrate saved inputs and disable the default gearset on the saved page."""
     saved = _saved_analysis(results_data)
     encounter = saved.encounter_selection.encounter
     accesses = []
-    monkeypatch.setattr("crit_app.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_results", lambda _: saved)
     monkeypatch.setattr("crit_app.pages.analysis.update_access_table", accesses.append)
     page = layout("saved-id")
     assert _find_component(page, "main-stat-input").value == 4000
@@ -295,10 +312,10 @@ def test_saved_page_restores_form_and_records_access(monkeypatch, results_data) 
     assert accesses[0].analysis_id == "saved-id"
 
 
-def test_saved_page_renders_rotation_and_action_results(monkeypatch, results_data) -> None:
+def test_saved_page_renders_rotation_and_action_results(monkeypatch, saved_record, results_data) -> None:
     """Render both tabs from the saved model using the same filtered DPS."""
     saved = _saved_analysis(results_data)
-    monkeypatch.setattr("crit_app.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_results", lambda _: saved)
     monkeypatch.setattr("crit_app.pages.analysis.update_access_table", lambda _: None)
 
     page = layout("saved-id")
@@ -316,11 +333,11 @@ def test_saved_page_renders_rotation_and_action_results(monkeypatch, results_dat
     assert _find_component(page, "xivanalysis-link").href == ("https://xivanalysis.com/fflogs/abcdefghijklmnop/7/12")
 
 
-def test_saved_page_keeps_rotation_when_action_results_fail(monkeypatch, results_data, caplog) -> None:
+def test_saved_page_keeps_rotation_when_action_results_fail(monkeypatch, saved_record, results_data, caplog) -> None:
     """Log an action failure and display a safe alert without hiding rotation."""
     saved = _saved_analysis(results_data)
     saved.rotation.action_dps = saved.rotation.action_dps.iloc[:1]
-    monkeypatch.setattr("crit_app.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_results", lambda _: saved)
     monkeypatch.setattr("crit_app.pages.analysis.update_access_table", lambda _: None)
 
     page = layout("saved-id")
@@ -332,10 +349,10 @@ def test_saved_page_keeps_rotation_when_action_results_fail(monkeypatch, results
     assert "Unable to match observed action" in caplog.text
 
 
-def test_saved_page_keeps_actions_when_rotation_results_fail(monkeypatch, results_data, caplog) -> None:
+def test_saved_page_keeps_actions_when_rotation_results_fail(monkeypatch, saved_record, results_data, caplog) -> None:
     """Log a rotation failure and keep the independent action tab available."""
     saved = _saved_analysis(results_data)
-    monkeypatch.setattr("crit_app.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_results", lambda _: saved)
     monkeypatch.setattr("crit_app.pages.analysis.update_access_table", lambda _: None)
 
     def fail(*_args):
@@ -351,10 +368,10 @@ def test_saved_page_keeps_actions_when_rotation_results_fail(monkeypatch, result
     assert "private rotation detail" in caplog.text
 
 
-def test_saved_page_handles_unavailable_percentile(monkeypatch, results_data, caplog) -> None:
+def test_saved_page_handles_unavailable_percentile(monkeypatch, saved_record, results_data, caplog) -> None:
     """Keep the saved page usable when its observed rotation percentile fails."""
     saved = _saved_analysis(results_data)
-    monkeypatch.setattr("crit_app.pages.analysis.load_saved_player_analysis", lambda _: saved)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_results", lambda _: saved)
     monkeypatch.setattr("crit_app.pages.analysis.update_access_table", lambda _: None)
 
     def fail(*_args):
@@ -371,26 +388,31 @@ def test_saved_page_handles_unavailable_percentile(monkeypatch, results_data, ca
 
 def test_saved_page_distinguishes_unknown_and_failed_analyses(monkeypatch, caplog) -> None:
     """Render not-found and load-error states without attempting access logging."""
-    monkeypatch.setattr("crit_app.pages.analysis.load_saved_player_analysis", lambda _: None)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_analysis_record", lambda _: None)
     assert "404 Not Found" in str(layout("missing").to_plotly_json())
+
+    monkeypatch.setattr(
+        "crit_app.pages.analysis.load_player_analysis_record",
+        lambda _: SimpleNamespace(redo_rotation_flag=0, redo_dps_pdf_flag=0),
+    )
 
     def fail(_):
         raise OSError("missing blob")
 
-    monkeypatch.setattr("crit_app.pages.analysis.load_saved_player_analysis", fail)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_results", fail)
     assert "missing blob" not in str(layout("broken").to_plotly_json())
     assert "missing blob" in caplog.text
     assert "broken" in caplog.text
 
 
 @pytest.mark.parametrize("logged", [True, False], ids=["logged", "logging-failed"])
-def test_saved_page_reports_analysis_failure_accurately(monkeypatch, logged) -> None:
+def test_saved_page_reports_analysis_failure_accurately(monkeypatch, saved_record, logged) -> None:
     """Only claim the analysis failure was recorded when logging succeeded."""
 
     def fail(_):
         raise SavedPlayerAnalysisError(logged=logged) from RuntimeError("private detail")
 
-    monkeypatch.setattr("crit_app.pages.analysis.load_saved_player_analysis", fail)
+    monkeypatch.setattr("crit_app.pages.analysis.load_player_results", fail)
     alert = layout("broken").children
     expected = (
         "There was an issue performing the analysis. This issue has been logged and will be addressed."

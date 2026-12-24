@@ -242,6 +242,14 @@ def load_saved_player_analysis(
     record = load_player_analysis_record(analysis_id)
     if record is None:
         return None
+    return load_player_results(record, allow_recompute=allow_recompute)
+
+
+def load_player_results(
+    record: PlayerAnalysisRecord, *, allow_recompute: bool = True
+) -> SavedPlayerAnalysis:
+    """Load results for a trusted record, raising SavedPlayerAnalysisError on blob failure."""
+    analysis_id = record.analysis_id
     if not allow_recompute and (record.redo_rotation_flag or record.redo_dps_pdf_flag):
         raise SavedPlayerAnalysisError(logged=False)
     prepared = prepare_saved_player_analysis(record)

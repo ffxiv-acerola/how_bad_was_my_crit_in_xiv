@@ -191,6 +191,32 @@ def test_analysis_reuse_stat_changes_and_history(browser_server, checked_page: P
     expect(page.locator("#critical-hit-stat-input")).to_have_value("3,605")
 
 
+def test_saved_player_recompute_shows_status(browser_server, checked_page: Page, tmp_path, monkeypatch) -> None:
+    """Show the rerun card while the browser waits for refreshed results."""
+    from crit_app.db import connection
+    from crit_app.db.player_analysis import flag_player_recompute
+
+    page = checked_page
+    page.goto(f"{browser_server}/analysis")
+    _load_build(page)
+    _load_encounter(page)
+    original = _submit_and_wait(page)
+    expect(page.get_by_text("Browser Tester, your crit was...")).to_be_visible()
+    monkeypatch.setattr(connection, "DB_URI", tmp_path / "reports.db")
+    flag_player_recompute(original.rsplit("/", 1)[1])
+
+    def hold_result(route):
+        """Check the visible status before delivering the result response."""
+        if "player-recompute" in route.request.post_data_json["output"]:
+            expect(page.get_by_text("Running your analysis again…")).to_be_visible()
+        route.continue_()
+
+    page.route("**/_dash-update-component", hold_result)
+    page.reload()
+    expect(page.get_by_text("Browser Tester, your crit was...")).to_be_visible()
+    expect(page.get_by_text("Running your analysis again…")).to_have_count(0)
+
+
 def test_changed_log_url_is_rejected_before_analysis(browser_server, checked_page: Page) -> None:
     """Ask the user to reload a fight if the log URL changes after loading it."""
     page = checked_page

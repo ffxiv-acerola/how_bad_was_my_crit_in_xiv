@@ -18,6 +18,7 @@ from crit_app.db.setup import initialize_database
 from crit_app.fflogs_encounters import encounters
 from crit_app.party_analysis.calculation import party_calculation
 from crit_app.player_analysis.calculation import player_calculation
+from crit_app.player_analysis.persistence import load as player_load
 from crit_app.player_analysis.preparation.models import PreparedPlayerAnalysis
 
 REPORT_ID = "abcdefghijklmnop"
@@ -171,6 +172,7 @@ def main():
             patch.object(player_calculation, "build_rotation_table", new=_rotation),
             patch.object(player_calculation, "rotation_analysis", new=_distribution),
             patch.object(party_calculation, "build_rotation_table", new=_rotation),
+            patch.object(player_load, "build_rotation_table", new=_rotation),
         ):
             http_server = make_server("127.0.0.1", 0, server, threaded=True)
             Path(os.environ["BROWSER_TEST_PORT_FILE"]).write_text(str(http_server.server_port), encoding="utf-8")

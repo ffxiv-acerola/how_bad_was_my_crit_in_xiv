@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import dash
 import dash_mantine_components as dmc
-from dash import MATCH, Input, Output, State, callback, ctx, no_update
+from dash import MATCH, Input, Output, State, callback, ctx, html, no_update
 from dash.exceptions import PreventUpdate
 
 from crit_app.analysis_history import (
@@ -63,7 +63,7 @@ from crit_app.player_analysis.calculation.player_calculation import (
 )
 from crit_app.player_analysis.persistence.load import (
     SavedPlayerAnalysisError,
-    load_saved_player_analysis,
+    load_player_results,
 )
 from crit_app.player_analysis.persistence.save import save_completed_player_analysis
 from crit_app.player_analysis.preparation.player import (
@@ -87,10 +87,11 @@ from crit_app.ui.metas import (
     analysis_page_image_url,
     analysis_page_title,
 )
+from crit_app.ui.player_recompute import player_recompute_card
 from crit_app.ui.player_results import (
-    player_result_summary,
-    player_result_tabs,
-    saved_rotation_result,
+    player_analysis_not_found,
+    player_analysis_unavailable,
+    saved_player_results,
 )
 
 dash.register_page(
@@ -118,97 +119,7 @@ _ANALYSIS_ERROR_NOT_LOGGED = (
 def layout(analysis_id: str | None = None, **_kwargs: object):
     """Render a new analysis form or load a previously saved analysis."""
     if analysis_id is not None:
-        try:
-            saved = load_saved_player_analysis(analysis_id)
-        except Exception as error:
-            logger.exception("Unable to load player analysis %s", analysis_id)
-            if isinstance(error, SavedPlayerAnalysisError):
-                message = (
-                    _ANALYSIS_ERROR_LOGGED
-                    if error.logged
-                    else _ANALYSIS_ERROR_NOT_LOGGED
-                )
-            else:
-                message = (
-                    "There was an issue loading this analysis. Please try again later."
-                )
-            return dmc.Container(
-                dmc.Alert(
-                    message,
-                    color="red",
-                    title="Analysis unavailable",
-                ),
-                size="xl",
-                py="xl",
-            )
-        if saved is None:
-            return dmc.Container(
-                dmc.Stack(
-                    [
-                        dmc.Title("404 Not Found"),
-                        dmc.Text("This analysis link does not exist."),
-                        dmc.Anchor("Return home", href="/"),
-                    ]
-                ),
-                size="xl",
-                py="xl",
-            )
-        encounter_selection = saved.encounter_selection
-        encounter = encounter_selection.encounter
-        player = encounter_selection.player
-        rotation_result = saved_rotation_result(saved)
-        update_access_table(
-            PlayerAnalysisAccess(
-                analysis_id=analysis_id, access_datetime=datetime.datetime.now()
-            )
-        )
-        return dmc.Container(
-            dmc.Stack(
-                [
-                    player_analysis_job_build(
-                        saved.job_build, saved_analysis_id=analysis_id
-                    ),
-                    fflogs_encounter_card(saved.encounter_selection),
-                    dmc.Paper(
-                        dmc.Stack(
-                            [
-                                player_result_summary(
-                                    player_name=player.player_name,
-                                    percentile=(
-                                        rotation_result[1]
-                                        if rotation_result is not None
-                                        else None
-                                    ),
-                                    actual_dps=(
-                                        rotation_result[0]
-                                        if rotation_result is not None
-                                        else None
-                                    ),
-                                    distribution=(
-                                        saved.distribution
-                                        if rotation_result is not None
-                                        else None
-                                    ),
-                                    analysis_id=analysis_id,
-                                    xivanalysis_url=(
-                                        f"https://xivanalysis.com/fflogs/"
-                                        f"{encounter.encounter_url.report_id}/"
-                                        f"{encounter.fight_id_resolved}/{player.player_id}"
-                                    ),
-                                ),
-                                player_result_tabs(saved),
-                            ]
-                        ),
-                        withBorder=True,
-                        shadow="sm",
-                        radius="md",
-                        p="xl",
-                    ),
-                ]
-            ),
-            size="xl",
-            py="xl",
-        )
+        return _saved_page(analysis_id, defer_recompute=True)
     return dmc.Container(
         [
             player_analysis_job_build(),
@@ -218,6 +129,43 @@ def layout(analysis_id: str | None = None, **_kwargs: object):
         size="xl",
         py="xl",
     )
+
+
+@callback(
+    Output({"type": "player-recompute", "analysis_id": MATCH}, "children"),
+    Input({"type": "player-recompute", "analysis_id": MATCH}, "id"),
+)
+def refresh_saved_player_analysis(target: dict[str, str]) -> dmc.Container | html.Div:
+    """Replace the status card with the refreshed analysis or error."""
+    return _saved_page(target["analysis_id"], defer_recompute=False)
+
+
+def _saved_page(analysis_id: str, *, defer_recompute: bool) -> dmc.Container | html.Div:
+    """Show the saved result or let Dash render a status card before rebuilding."""
+    try:
+        record = load_player_analysis_record(analysis_id)
+        if record is None:
+            return player_analysis_not_found()
+        if defer_recompute and (record.redo_rotation_flag or record.redo_dps_pdf_flag):
+            return player_recompute_card(analysis_id)
+        saved = load_player_results(record)
+    except Exception as error:
+        logger.exception("Unable to load player analysis %s", analysis_id)
+        if isinstance(error, SavedPlayerAnalysisError):
+            message = (
+                _ANALYSIS_ERROR_LOGGED if error.logged else _ANALYSIS_ERROR_NOT_LOGGED
+            )
+        else:
+            message = (
+                "There was an issue loading this analysis. Please try again later."
+            )
+        return player_analysis_unavailable(message)
+    update_access_table(
+        PlayerAnalysisAccess(
+            analysis_id=analysis_id, access_datetime=datetime.datetime.now()
+        )
+    )
+    return saved_player_results(saved, analysis_id=analysis_id)
 
 
 @callback(
