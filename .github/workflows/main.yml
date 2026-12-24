@@ -2,12 +2,90 @@ name: CI Pipeline
 
 on:
   workflow_dispatch:
+    inputs:
+      transfer_image:
+        description: Build and transfer the Docker image to ~/manual-test on the VPS
+        type: boolean
+        default: false
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
 
 jobs:
+  build-image:
+    if: github.event_name == 'workflow_dispatch' && inputs.transfer_image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Build and package the versioned image
+      run: |
+        set -euo pipefail
+        version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+        [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]
+        image="crit-app:$version"
+        archive="crit-app-$version-${GITHUB_SHA:0:12}-$GITHUB_RUN_ID.tar.gz"
+        docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" .
+        docker image save "$image" | gzip -1 > "$archive"
+        sha256sum "$archive" > "$archive.sha256"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: crit-app-image
+        path: |
+          crit-app-*.tar.gz
+          crit-app-*.tar.gz.sha256
+        compression-level: 0
+        retention-days: 1
+        if-no-files-found: error
+
+  transfer-image:
+    needs: [build-image, check-vps-connectivity]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: crit-app-image
+    - name: Join Tailscale
+      uses: tailscale/github-action@v4
+      with:
+        oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+        audience: ${{ secrets.TS_AUDIENCE }}
+        tags: tag:crit-site-ci
+    - name: Transfer and verify the archive in ~/manual-test
+      env:
+        VPS_HOST: ${{ secrets.VPS_HOST }}
+        VPS_USER: ${{ secrets.VPS_USER }}
+        VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      run: |
+        set -euo pipefail
+        : "${VPS_HOST:?Set VPS_HOST to the VPS Tailscale IP or hostname}"
+        : "${VPS_USER:?Set VPS_USER to the VPS admin username}"
+        : "${VPS_SSH_PRIVATE_KEY:?Set VPS_SSH_PRIVATE_KEY to the VPS admin SSH key}"
+        umask 077
+        key="$RUNNER_TEMP/vps-key"
+        trap 'rm -f "$key"' EXIT
+        printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$key"
+        unset VPS_SSH_PRIVATE_KEY
+        printf '%s\n' 'crit-site-vps ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKE6TwCSv4H6BkvCgcoRuBFdnYn5BaX/RReuc2x6eZ3l' > "$RUNNER_TEMP/known_hosts"
+        options=(-i "$key" -o IdentitiesOnly=yes -o BatchMode=yes
+          -o StrictHostKeyChecking=yes -o HostKeyAlias=crit-site-vps
+          -o "UserKnownHostsFile=$RUNNER_TEMP/known_hosts" -o ConnectTimeout=15)
+        target="$VPS_USER@$VPS_HOST"
+        archives=(crit-app-*.tar.gz)
+        [[ ${#archives[@]} == 1 ]]
+        archive=${archives[0]}
+        sha256sum -c "$archive.sha256"
+        scp -p "${options[@]}" "$archive" "$target:manual-test/"
+        ssh "${options[@]}" "$target" 'cd "$HOME/manual-test" && sha256sum -c -' < "$archive.sha256"
+        echo "Verified transfer to ~/manual-test/$archive"
+
   check-vps-connectivity:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -24,11 +102,11 @@ jobs:
 
     - name: Check VPS SSH port
       env:
-        SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        VPS_HOST: ${{ secrets.VPS_HOST }}
       run: |
-        : "${SERVER_HOST:?Set SERVER_HOST to the VPS Tailscale IP or hostname}"
+        : "${VPS_HOST:?Set VPS_HOST to the VPS Tailscale IP or hostname}"
         for attempt in {1..10}; do
-          if nc -z -w 3 "$SERVER_HOST" 22; then
+          if nc -z -w 3 "$VPS_HOST" 22; then
             echo "VPS SSH port is reachable."
             exit 0
           fi
