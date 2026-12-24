@@ -62,18 +62,20 @@ jobs:
       env:
         VPS_HOST: ${{ secrets.VPS_HOST }}
         VPS_USER: ${{ secrets.VPS_USER }}
-        VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+        VPS_KNOWN_HOST: ${{ secrets.VPS_KNOWN_HOST }}
+        VPS_PRIVATE_KEY: ${{ secrets.VPS_PRIVATE_KEY }}
       run: |
         set -euo pipefail
         : "${VPS_HOST:?Set VPS_HOST to the VPS Tailscale IP or hostname}"
         : "${VPS_USER:?Set VPS_USER to the VPS admin username}"
-        : "${VPS_SSH_PRIVATE_KEY:?Set VPS_SSH_PRIVATE_KEY to the VPS admin SSH key}"
+        : "${VPS_KNOWN_HOST:?Set VPS_KNOWN_HOST to the trusted crit-site-vps host key entry}"
+        : "${VPS_PRIVATE_KEY:?Set VPS_PRIVATE_KEY to the VPS admin SSH key}"
         umask 077
         key="$RUNNER_TEMP/vps-key"
         trap 'rm -f "$key"' EXIT
-        printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$key"
-        unset VPS_SSH_PRIVATE_KEY
-        printf '%s\n' 'crit-site-vps ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKE6TwCSv4H6BkvCgcoRuBFdnYn5BaX/RReuc2x6eZ3l' > "$RUNNER_TEMP/known_hosts"
+        printf '%s\n' "$VPS_PRIVATE_KEY" > "$key"
+        unset VPS_PRIVATE_KEY
+        printf '%s\n' "$VPS_KNOWN_HOST" > "$RUNNER_TEMP/known_hosts"
         options=(-i "$key" -o IdentitiesOnly=yes -o BatchMode=yes
           -o StrictHostKeyChecking=yes -o HostKeyAlias=crit-site-vps
           -o "UserKnownHostsFile=$RUNNER_TEMP/known_hosts" -o ConnectTimeout=15)
