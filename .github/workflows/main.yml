@@ -103,6 +103,7 @@ jobs:
           ssh -F "$RUNNER_TEMP/ssh_config" crit-site-vps 'sudo -n /usr/local/sbin/crit-deploy'
 
   run:
+    name: Run ${{ github.sha }} in production
     needs: deploy
     environment: production
     concurrency:
