@@ -2,12 +2,19 @@ name: Deploy to VPS
 run-name: Deploy ${{ github.sha }} to the VPS
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
+concurrency:
+  group: crit-vps-deployment
+  queue: max
+
 jobs:
   build-image:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -41,9 +48,6 @@ jobs:
 
   deploy:
     needs: build-image
-    concurrency:
-      group: crit-vps-deployment
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -103,9 +107,6 @@ jobs:
   run:
     name: Run ${{ github.sha }} on the VPS
     needs: deploy
-    concurrency:
-      group: crit-vps-deployment
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
