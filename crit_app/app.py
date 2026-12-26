@@ -7,7 +7,7 @@ import dash
 import dash_mantine_components as dmc
 import diskcache
 from dash import DiskcacheManager, Input, Output, dcc
-from dash.exceptions import PreventUpdate
+from dash.exceptions import DependencyException, PreventUpdate
 from flask import Flask, Response, request
 
 from crit_app.config import DASH_CACHE_DIR, DEBUG, REACT_VERSION
@@ -35,6 +35,19 @@ app = dash.Dash(
 
 app.title = "How bad was my crit in FFXIV?"
 server = cast(Flask, app.server)
+
+
+@server.errorhandler(DependencyException)
+def handle_missing_component_asset(error: DependencyException) -> Response:
+    """Return an uncached 404 when Dash rejects an unregistered component asset."""
+    if not request.path.startswith("/_dash-component-suites/"):
+        raise error
+    return Response(
+        "Not found",
+        status=404,
+        mimetype="text/plain",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 def add_analysis_canonical_url(response: Response) -> Response:

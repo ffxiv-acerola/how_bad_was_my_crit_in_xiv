@@ -1,5 +1,8 @@
 """Tests for application root structure and callback/layout wiring."""
 
+import subprocess
+import sys
+
 import dash
 import dash_mantine_components as dmc
 import pytest
@@ -14,6 +17,24 @@ from crit_app.ui.app_shell import _community_link, navigation_hrefs
 def _components(root):
     """Return every Dash component beneath ``root``, including itself."""
     return list(root._traverse())
+
+
+def test_missing_component_script_returns_uncached_404(app_database, monkeypatch):
+    """A stale chunk URL returns 404 while the registered script still loads."""
+    # Isolate Dash's global page registry from the page imports in this module.
+    monkeypatch.setenv("DB_URI", str(app_database))
+    code = """
+from crit_app.app import server
+
+client = server.test_client()
+base = "/_dash-component-suites/dash_mantine_components/"
+missing = client.get(base + "436.async-LineChart.js")
+assert missing.status_code == 404, missing.status_code
+assert missing.cache_control.no_store
+assert client.get(base + "async-LineChart.js").status_code == 200
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
 
 
 def test_mantine_provider_wraps_page_container():
