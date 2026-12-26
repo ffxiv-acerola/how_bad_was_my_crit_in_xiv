@@ -1,0 +1,33 @@
+"""Tests for the shared database connection context manager."""
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from crit_app.db import connection
+
+
+def test_get_connection_commits_and_closes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Successful connection scopes commit work and close the connection."""
+    database_path = tmp_path / "test.db"
+    monkeypatch.setattr(connection, "DB_URI", database_path)
+
+    scoped_connection: sqlite3.Connection | None = None
+    with connection.get_connection() as db_connection:
+        scoped_connection = db_connection
+        _ = db_connection.execute("create table item (value text)")
+        _ = db_connection.execute("insert into item values (?)", ("saved",))
+
+    with closing(sqlite3.connect(database_path)) as verification_connection:
+        row = cast(
+            tuple[str] | None,
+            verification_connection.execute("select value from item").fetchone(),
+        )
+
+    assert row == ("saved",)
+    assert scoped_connection is not None
+    with pytest.raises(sqlite3.ProgrammingError):
+        _ = scoped_connection.execute("select 1")

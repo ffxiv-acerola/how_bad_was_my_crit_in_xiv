@@ -1,3 +1,5 @@
+devtools/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -161,11 +163,12 @@ cython_debug/
 
 scratch/
 
-crit_app/config.py
 data/*
+deploy-data/
 .vscode/
 ffxiv_stats/*
 cache/
+dash-cache/
 db_updates/
 # Don't commit potency backups
 fflogs_rotation/job_data/*-potencies.csv

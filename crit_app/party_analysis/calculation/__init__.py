@@ -1,0 +1,1 @@
+"""Party analysis calculation."""

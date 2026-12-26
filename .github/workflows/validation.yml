@@ -1,0 +1,60 @@
+name: Build validation
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON: "3.12"
+
+jobs:
+  pre-commit:
+    name: Pre-commit hooks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@main
+      - name: Run all hooks
+        run: uv run --locked pre-commit run --all-files --show-diff-on-failure
+
+  tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@main
+      - name: Run tests
+        run: uv run --locked pytest -q
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@main
+      - name: Install Chromium
+        run: uv run --locked --group browser playwright install --with-deps chromium
+      - name: Run browser tests
+        run: uv run --locked --group browser pytest -q tests/crit_app/e2e --run-browser
+
+  # The main branch ruleset requires the GitHub Actions check named "test".
+  test:
+    needs: [tests, browser, pre-commit]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require all validation jobs to pass
+        run: |
+          [[ "${{ needs.tests.result }}" == success ]]
+          [[ "${{ needs.browser.result }}" == success ]]
+          [[ "${{ needs.pre-commit.result }}" == success ]]

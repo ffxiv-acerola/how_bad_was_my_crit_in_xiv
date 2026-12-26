@@ -1,105 +1,111 @@
 # How Bad Was My Crit in FFXIV?
-Source code for howbadwasmycritinxiv.com
 
-## Setup Instructions
+Source code for [howbadwasmycritinxiv.com](https://howbadwasmycritinxiv.com),
+a tool for analyzing damage variance in Final Fantasy XIV. It models critical hits, direct hits, and damage rolls to estimate how lucky a run was.
 
-The site uses:
+## Key features
 
-- uv: venv/dep management
-- gunicorn: WSGI server
-- supervisor [optional]: Process control
-- Nginx [optional]: HTTP web server
+- **Player analysis**: Calculate damage distributions for a player's recorded
+  rotation and compare their actual DPS to the expected distribution.
+- **Party analysis**: Analyze the party's combined damage, damage percentile,
+  and the probability of achieving a faster kill time.
 
-### Environment Variables
+## Local development
 
-First, set up the necessary environment variables.
+Install development dependencies with `uv sync --group dev`.
+The project uses direnv to load environment variables, activate the virtual
+environment, and install pre-commit hooks.
 
-```bash
-export CRIT_APP_DIR="/path/to/your/repo" # Absolute repo directory
-export GUNICORN_PATH="/path/to/gunicorn" # Path to gunicorn in venv
-export CRIT_APP_WORKERS=5 # (2 * N_CPU + 1)
-export CRIT_APP_ERRORS_WORKERS=1
-```
+See the [test suite guide](tests/README.md) for testing commands, including
+browser tests.
 
-### config.py
+## Running
 
-Various global parameters and secrets are stored in `crit_app/config.py`.
+Copy `.env.example` to `.env` and configure the following settings.
+Run application and maintenance commands from the repository root.
 
-```py
-from pathlib import Path
+### Environment variables
 
-FFLOGS_TOKEN = ""
-DB_URI = Path("data/reports.db") # Path to reports.db, usually data/reports.db
-BLOB_URI = Path("data/blobs") # Path to blob files, usually data/blobs
-DEBUG = True # Whether to operate dash server in debug mode
-DRY_RUN = False # Not really used, set to False
-BASE_PATH = Path("")
-ERROR_LOGIN = {"username": "password"} # Login info to access the error tracking dashboard
-DASH_AUTH_SECRET = "something_long"
-```
+| Variable | Development | Docker | Description |
+| --- | --- | --- | --- |
+| `FFLOGS_TOKEN` | Required | Required | FFLogs API token. |
+| `DB_URI` | Required | `/data/reports.db` | Path to the SQLite database. |
+| `BLOB_URI` | Required | `/data/blobs` | Path to the analysis blob directory. |
+| `DASH_DEBUG` | Required | `false` | Enable Dash debug mode. |
+| `DASH_CACHE_DIR` | Beside `DB_URI` | `/data/dash-cache` | Background callback cache directory. |
+| `REACT_VERSION` | `19.2.4` | `19.2.4` | React version used by Dash. |
+| `LOG_LEVEL` | `INFO` | `INFO` | Python logging level. |
+| `WEB_CONCURRENCY` | — | `9` | Application Gunicorn worker count. The dashboard uses one worker. |
+| `ENABLE_ERROR_DASHBOARD` | — | `true` | Start the error dashboard Gunicorn server. |
 
-### Running with gunicorn
+**Upgrading an existing database from v1:** Run the [database migration](docs/crit-app-v2-migration.md)
+before starting the application. All retained player and party analyses need to
+be fully recalculated. Analyses with stats outside the stricter validation ranges
+and their dependent party analyses are removed, as their input stats were likely
+incorrect.
 
-Two gunicorn instances are ran, one for the public-facing site (8000) and one for the private error tracking dashboard (8001). To run locally, navigate to the repo and install all dependencies using poetry
+### Development mode
 
-```sh
-poetry install
-poetry shell
-```
-
-Start the gunicorn instance by
-
-```sh
-gunicorn -w $CRIT_APP_WORKERS -b 0.0.0.0:8000 crit_app.app:server
-```
-
-and the site is locally accessible via http://localhost:8000/analysis
-
-The error dashboard can also be accessed by running
+Initialize the database and blob storage, then run the Dash development server.
+Set `DASH_DEBUG=true` in `.env` to enable debugging.
 
 ```sh
-gunicorn -w $CRIT_APP_WORKERS -b 0.0.0.0:8001 crit_app.errors_app:error_server
+just db-setup
+uv run python -m crit_app.app
 ```
 
-accessible via http://localhost:8001/errors.
+The app runs at [localhost:8050/analysis](http://localhost:8050/analysis).
+Run `uv run python -m crit_app.errors_app` to start the private error dashboard
+on port 8051 at `/errors/`.
 
-If desired, see the wiki for more info on creating a local server.
+### Docker image
 
-## New patch checklist
+The Docker image initializes or verifies storage at startup and runs both
+Gunicorn servers under Supervisor in a single container by default. Build the
+image from the repository root using the version in `pyproject.toml`.
 
-### Update versions
+```sh
+docker build -t "crit-app:$(uv version --short)" .
+```
 
-- new branch, `patch-{major}-{minor}`
-- update `pyproject.toml` version to equal patch version.
+Increment the project version for each release.
 
-### New potencies
+#### Example Compose deployment
 
-- Run `./fflogs_rotation/job_data/potencies/new_patch_copy.py` to create new potencies. Don't forget
-to update the patch number parameters.
-- Update patch-level potencies when they are available.
-- Run `./fflogs_rotation/job_data/potencies/create_potencies.py` to create the master potency.csv.
+Use the image tag from your build and supply `FFLOGS_TOKEN` in `.env` or the
+shell. Adjust the host volume and port bindings for your deployment.
 
-### New encounters/patch info
+```yaml
+services:
+  app:
+    image: crit-app:7.5.6.2
+    environment:
+      FFLOGS_TOKEN: ${FFLOGS_TOKEN:?Set FFLOGS_TOKEN}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-9}
+      # Set to false for non-production use.
+      ENABLE_ERROR_DASHBOARD: "${ENABLE_ERROR_DASHBOARD:-true}"
+    volumes:
+      - ./deploy-data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8001:8001"
+    restart: unless-stopped
+    stop_grace_period: 75s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+```
 
-Yeah some of this is duplicated but it works.
+Save the configuration as `compose.yaml` in your deployment directory and run
+`docker compose up -d`. The app is served on port 8000 and the error dashboard
+on port 8001 when enabled.
 
-- `./crit_app/job_data/encounter_data.py`
-    - [All patches] Add new `valid_encounters`.
-    - [All patches] Map `encounter_level`.
-    - [Optional] `encounter_phases`, usually add later.
-    - [All patches] Add new record to `patch_times` entry (UTC, ms).
-    - [All patches] Add new record to `encounter_information`.
-        - [Even patch] New relevant patch entry.
+The error dashboard reads from error tables in the application database to surface errors in a more human readable way for operational monitoring. This dashboard is generally not needed for non-production use. The error dashboard is ran on port 8001, which can have a different access policy if used in a production setting.
 
-- `./fflogs_rotation/job_data/game_data.py`
-    - [All patches] Update `patch_times` and `balance_patches`.
+## Patch updates
 
-- `./fflogs_rotation/job_data/tinctures.py`
-    - [Even patch] Add any new tinctures.
-
-- `./fflogs_rotation/encounter_specifics.py`
-    - [Optional] Handle any encounter specific considerations, usually excluding enemy damage.
-    Usually have to wait to see what these are, after polling and lots of complaining.
-
-- `./fflogs_rotation/`
-    - [Optional] Any job/battle system changes
+See the [new patch checklist](docs/patch-updates.md) for updating potencies,
+encounters, and other game data.

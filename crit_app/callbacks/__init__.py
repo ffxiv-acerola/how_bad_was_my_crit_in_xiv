@@ -1,1 +1,1 @@
-"""Callback functions for the How Bad Was My Crit In XIV application."""
+"""Dash callback modules for the next-generation application."""

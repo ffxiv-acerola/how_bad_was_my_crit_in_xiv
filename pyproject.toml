@@ -6,35 +6,44 @@ authors = [
     {name = "acerola", email = "ffxivacerola@gmail.com"},
 ]
 readme = "README.md"
-requires-python = ">=3.10, <4.0"
+requires-python = ">=3.12"
 dependencies = [
-    "dash[diskcache]>=2.18, <3.0",
-    "dash-bootstrap-components>=1.6.0, <2.0.0",
-    "dash-core-components>=2.0.0, <3.0.0",
-    "dash-html-components>=2.0.0, <3.0.0",
-    "dash-table>=5.0.0, <6.0.0",
-    "ffxiv_stats==0.6.0",
+    # Hard cap: Dash DataTable is removed from the core API in Dash 5.
+    "dash[diskcache]>=4.5, <5.0",
+    "filelock>=3.18, <4.0",
+    "ffxiv-stats==0.6.1",
     "numpy>=2.1.1, <3.0.0",
     "pandas>=2.2.2, <3.0.0",
     "plotly>=5.24.0, <6.0.0",
     "scipy>=1.14.1, <2.0.0",
-    "coreapi>=2.3.3, <3.0.0",
     "gunicorn>=23.0.0, <24.0.0",
     "pyarrow>=17.0.0, <18.0.0",
-    "dash-auth>=2.3.0, <3.0.0",
+    "pydantic>=2.14.1",
+    "dash-mantine-components>=3.0.0, <4.0.0",
+    "requests>=2.32.4",
+    "dash-iconify>=0.1.2",
+    "dash-ag-grid>=35.3.0",
+    "python-dotenv>=1.2.4",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
+browser = [
+    "pytest-playwright>=0.7.0, <1.0.0",
+]
 dev = [
     "ruff>=0.6.4, <1.0.0",
-    "ipykernel>=6.29.5, <7.0.0",
     "pre-commit>=4.0.1, <5.0.0",
     "pydocstringformatter>=0.7.3, <1.0.0",
     "pytest>=8.3.4, <9.0.0",
     "pytest-cov>=6.0.0, <7.0.0",
     "pytest-html>=3.1.0, <4.0.0",
-    "nbformat>=5.10.4, <6.0.0",
     "hatchling",
+    "basedpyright>=1.40.2, <2.0.0",
+    "rust-just>=1.59.0",
+]
+local = [
+    "ipykernel>=6.29.5, <7.0.0",
+    "nbformat>=5.10.4, <6.0.0",
 ]
 
 [tool.ruff]
@@ -55,6 +64,7 @@ allow-direct-references = true
 packages = ["crit_app", "fflogs_rotation"]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 pythonpath = [
   "."
 ]

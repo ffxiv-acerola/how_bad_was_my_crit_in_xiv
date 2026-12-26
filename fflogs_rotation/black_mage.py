@@ -343,11 +343,11 @@ class BlackMageActions(BuffQuery):
 
         return df
 
-    # TODO: update to self method
-    def _thundercloud_times(self, thundercloud_auras) -> None:
+    def _thundercloud_times(self, thundercloud_auras, report_start: int) -> None:
+        """Convert Thundercloud aura bands to absolute timestamps."""
         if len(thundercloud_auras) > 0:
             self.thundercloud_times = (
-                pd.DataFrame(thundercloud_auras[0]["bands"]) + self.report_start
+                pd.DataFrame(thundercloud_auras[0]["bands"]) + report_start
             ).to_numpy()
         # Post Dawntrail this is impossible, so just make a 1 x 2 array with impossible timestamps.
         else:
@@ -438,7 +438,8 @@ class BlackMageActions(BuffQuery):
 
         # Thundercloud buff (only for pre-Dawntrail)
         self._thundercloud_times(
-            response["data"]["reportData"]["report"]["thundercloud"]["data"]["auras"]
+            response["data"]["reportData"]["report"]["thundercloud"]["data"]["auras"],
+            start_time,
         )
         return transpose_df, umbral_soul_df, manafont_df
 
@@ -1153,10 +1154,9 @@ class BlackMageActions(BuffQuery):
 
 
 if __name__ == "__main__":
-    from crit_app.config import FFLOGS_TOKEN
+    from crit_app.fflogs_encounters.client import fflogs_headers
 
-    api_key = FFLOGS_TOKEN  # or copy/paste your key here
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    headers = fflogs_headers()
     # BlackMageActions(headers, "HGACPMDRzwcFmYqv", 1, 2, 100, 0, 7.1)
     a = BlackMageActions(headers, "NFdBg9z8vWYHq7k1", 15, 306, 100, 0, 7.1)
     # Example with dropping enochian

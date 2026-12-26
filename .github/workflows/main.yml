@@ -1,125 +1,121 @@
-name: CI/CD Pipeline
+name: Deploy to VPS
+run-name: Deploy ${{ github.sha }} to the VPS
 
 on:
   push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: crit-vps-deployment
+  queue: max
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    env:
-      PYTHONPATH: ${{ github.workspace }}
-    steps:
-    - uses: actions/checkout@v3
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.11'
-
-    - name: Setup uv
-      uses: astral-sh/setup-uv@v1
-
-    - name: Install dependencies
-      run: uv sync --all-extras
-
-
-    - name: Generate testing config.py
-      run: |
-        cat << EOF > crit_app/config.py
-        from pathlib import Path
-
-        BASE_PATH = Path("${{ github.workspace }}")
-        FFLOGS_TOKEN = "${{ secrets.FFLOGS_TOKEN }}"
-        DB_URI = BASE_PATH / Path("data/reports.db")
-        BLOB_URI = BASE_PATH / Path("data/blobs")
-        DEBUG = False
-        DRY_RUN = False
-        ERROR_LOGIN_DATA = ${{ secrets.ERROR_LOGIN_DATA }}
-        DASH_AUTH_SECRET = "${{ secrets.DASH_AUTH_SECRET }}"
-        EOF
-
-    - name: Run tests
-      run: uv run pytest --junitxml=pytest-results.xml --cov --cov-report=xml --cov-report=html
-
-  deploy:
-    needs: test
+  build-image:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    env:
-      PYTHONPATH: ${{ github.workspace }}
+    permissions:
+      contents: read
     steps:
-    - uses: actions/checkout@v3
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
+    - uses: actions/checkout@v7
       with:
-        python-version: '3.11'
-
-    - name: Setup uv
-      uses: astral-sh/setup-uv@v1
-
-    - name: Generate prod config.py
+        persist-credentials: false
+    - name: Build and package the commit image
       run: |
-        cat << EOF > crit_app/config.py
-        from pathlib import Path
+        set -euo pipefail
+        version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+        [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]
+        image="crit-app:$GITHUB_SHA"
+        archive="crit-app-$GITHUB_SHA.tar.gz"
+        docker build \
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+          --label "org.opencontainers.image.version=$version" \
+          -t "$image" .
+        [[ $(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image") == "$GITHUB_SHA" ]]
+        docker image save "$image" | gzip -1 > "$archive"
+        sha256sum "$archive" > "$archive.sha256"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: crit-app-image
+        path: |
+          crit-app-*.tar.gz
+          crit-app-*.tar.gz.sha256
+        compression-level: 0
+        retention-days: 1
+        if-no-files-found: error
 
-        BASE_PATH = Path("${{ secrets.DEPLOY_PATH }}")
-        FFLOGS_TOKEN = "${{ secrets.FFLOGS_TOKEN }}"
-        DB_URI = Path("${{ secrets.DB_URI }}")
-        BLOB_URI = Path("${{ secrets.BLOB_URI }}")
-        DEBUG = False
-        DRY_RUN = False
-        ERROR_LOGIN_DATA = ${{ secrets.ERROR_LOGIN_DATA }}
-        DASH_AUTH_SECRET = "${{ secrets.DASH_AUTH_SECRET }}"
+  deploy:
+    needs: build-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: crit-app-image
+    - &tailscale
+      name: Join Tailscale
+      uses: tailscale/github-action@v4
+      with:
+        oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+        audience: ${{ secrets.TS_AUDIENCE }}
+        tags: tag:crit-site-ci
+    - &configure-ssh
+      name: Configure VPS SSH
+      env:
+        VPS_HOST: ${{ secrets.VPS_HOST }}
+        VPS_USER: ${{ secrets.VPS_USER }}
+        VPS_KNOWN_HOST: ${{ secrets.VPS_KNOWN_HOST }}
+        VPS_PRIVATE_KEY: ${{ secrets.VPS_PRIVATE_KEY }}
+      run: |
+        set -euo pipefail
+        : "${VPS_HOST:?Set VPS_HOST to the VPS Tailscale IP or hostname}"
+        : "${VPS_USER:?Set VPS_USER to the VPS deployment username}"
+        : "${VPS_KNOWN_HOST:?Set VPS_KNOWN_HOST to the trusted crit-site-vps host key entry}"
+        : "${VPS_PRIVATE_KEY:?Set VPS_PRIVATE_KEY to the VPS deployment SSH key}"
+        umask 077
+        key="$RUNNER_TEMP/vps-key"
+        printf '%s\n' "$VPS_PRIVATE_KEY" > "$key"
+        unset VPS_PRIVATE_KEY
+        printf '%s\n' "$VPS_KNOWN_HOST" > "$RUNNER_TEMP/known_hosts"
+        [[ "$VPS_USER" == crit-deploy ]]
+        cat > "$RUNNER_TEMP/ssh_config" <<EOF
+        Host crit-site-vps
+          HostName $VPS_HOST
+          User $VPS_USER
+          IdentityFile $key
+          IdentitiesOnly yes
+          BatchMode yes
+          StrictHostKeyChecking yes
+          HostKeyAlias crit-site-vps
+          UserKnownHostsFile $RUNNER_TEMP/known_hosts
+          ConnectTimeout 15
         EOF
-
-    - name: Generate potencies.csv
+    - name: Transfer and stage the image
       run: |
-        uv sync --all-extras
-        uv run python fflogs_rotation/job_data/potencies/create_potencies.py
+        set -euo pipefail
+        archive="crit-app-$GITHUB_SHA.tar.gz"
+        sha256sum -c "$archive.sha256"
+        checksum=$(sha256sum "$archive" | cut -d ' ' -f 1)
+        scp -F "$RUNNER_TEMP/ssh_config" "$archive" crit-site-vps:incoming/
+        printf 'stage %s %s %s\n' "$GITHUB_SHA" "$checksum" "$archive" |
+          ssh -F "$RUNNER_TEMP/ssh_config" crit-site-vps 'sudo -n /usr/local/sbin/crit-deploy'
 
-    - name: Set up SSH
+  run:
+    name: Run ${{ github.sha }} on the VPS
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write
+    steps:
+    - *tailscale
+    - *configure-ssh
+    - name: Start the deployed image
       run: |
-        mkdir -p ~/.ssh
-        echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
-        chmod 600 ~/.ssh/id_rsa
-        ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
-
-    - name: Deploy to production
-      run: |
-        rsync -avz --delete \
-          -e "ssh -i ~/.ssh/id_rsa" \
-          --exclude '.git*' \
-          --exclude 'tests' \
-          --exclude '.pytest_cache' \
-          --exclude '__pycache__' \
-          --exclude '.ruff_cache' \
-          --exclude 'deploy' \
-          --exclude '.venv' \
-          ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ secrets.DEPLOY_PATH }}/
-
-    - name: Update server dependencies
-      run: |
-        ssh -i ~/.ssh/id_rsa ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'cd ${{ secrets.DEPLOY_PATH }} && ${HOME}/.local/bin/uv sync --all-extras'
-
-    - name: Create logs directory
-      run: |
-        ssh -i ~/.ssh/id_rsa ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'mkdir -p ${{ secrets.DEPLOY_PATH }}/logs'
-
-    - name: Restart services
-      run: |
-        ssh -i ~/.ssh/id_rsa ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'sudo supervisorctl restart crit_app crit_app_errors'
-
-    - name: Verify service status
-      run: |
-        ssh -i ~/.ssh/id_rsa ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} '
-          echo "Waiting for services to stabilize..."
-          sleep 10
-          echo "Checking service status..."
-          sudo supervisorctl status crit_app crit_app_errors
-          # The following command will fail if either service is not in a RUNNING state.
-          sudo supervisorctl status crit_app | grep -q RUNNING && sudo supervisorctl status crit_app_errors | grep -q RUNNING
-        '
+        set -euo pipefail
+        printf 'deploy %s\n' "$GITHUB_SHA" |
+          ssh -F "$RUNNER_TEMP/ssh_config" crit-site-vps 'sudo -n /usr/local/sbin/crit-deploy'

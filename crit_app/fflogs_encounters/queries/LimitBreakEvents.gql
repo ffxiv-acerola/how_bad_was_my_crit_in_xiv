@@ -1,0 +1,27 @@
+query LimitBreakDamage(
+    $code: String!
+    $id: [Int]!
+    $limitBreakID: Int!
+    $startTime: Float
+) {
+    reportData {
+        report(code: $code) {
+            startTime
+            fights(fightIDs: $id) {
+                startTime
+                endTime
+                phaseTransitions { id startTime }
+            }
+            events(
+                fightIDs: $id
+                sourceID: $limitBreakID
+                sourceClass: "LimitBreak"
+                dataType: DamageDone
+                startTime: $startTime
+            ) {
+                data
+                nextPageTimestamp
+            }
+        }
+    }
+}

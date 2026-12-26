@@ -1,0 +1,10 @@
+query LastFightID($code: String!) {
+    reportData {
+        report(code: $code) {
+            fights {
+                id
+                startTime
+            }
+        }
+    }
+}

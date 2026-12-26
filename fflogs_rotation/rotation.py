@@ -1,8 +1,10 @@
+from collections.abc import Sequence
+
 import pandas as pd
 
 from fflogs_rotation.actions import ActionTable
 
-url = "https://www.fflogs.com/api/v2/client"
+url = "https://www.fflogs.com/api/v2/user"
 
 
 class RotationTable(ActionTable):
@@ -43,8 +45,8 @@ class RotationTable(ActionTable):
         guaranteed_hits_by_buff_table: pd.DataFrame,
         potency_table: pd.DataFrame,
         encounter_phases,
-        pet_ids: list[int] | None = None,
-        excluded_enemy_ids: list[int] | None = None,
+        pet_ids: Sequence[int] | None = None,
+        excluded_enemy_ids: Sequence[int] | None = None,
         tenacity: int | None = None,
         debug: bool = False,
     ) -> None:
@@ -69,7 +71,7 @@ class RotationTable(ActionTable):
             guaranteed_hits_by_action_table: DataFrame mapping actions to hit types
             guaranteed_hits_by_buff_table: DataFrame mapping buffs to hit types
             potency_table: DataFrame mapping actions to potencies
-            pet_ids: Optional list of pet actor IDs
+            pet_ids: Optional sequence of pet actor IDs
             excluded_enemy_ids: Target IDs of enemies to exclude from rotation_df.
             debug: Enable debug logging
 
@@ -134,14 +136,31 @@ class RotationTable(ActionTable):
                 ~self.actions_df["targetID"].isin(self.excluded_enemy_ids)
             ]
 
-        mismatched_actions = set(self.rotation_df.base_action) - set(
-            self.actions_df.ability_name
+        # Compute DPS overall and by action
+        self.action_dps = (
+            self.filtered_actions_df[["ability_name", "amount"]]
+            .groupby("ability_name")
+            .sum()
+            / self.fight_dps_time
+        ).reset_index()
+        self.rotation_dps = self.action_dps["amount"].sum()
+
+        mismatched_actions = self._unmatched_action_names(
+            self.rotation_df.base_action, self.actions_df.ability_name
         )
         if len(mismatched_actions) > 0:
             raise IndexError(
                 f"Error matching the following actions with rotation: {', '.join(mismatched_actions)}"
             )
         pass
+
+    @staticmethod
+    def _unmatched_action_names(
+        rotation_names: Sequence[str], action_names: Sequence[str]
+    ) -> set[str]:
+        """Return rotation names missing from action events, ignoring case."""
+        normalized = {name.casefold() for name in action_names}
+        return {name for name in rotation_names if name.casefold() not in normalized}
 
     def _setup_potency_table(self, potency_table: pd.DataFrame) -> None:
         """
@@ -770,8 +789,7 @@ class RotationTable(ActionTable):
 
 
 if __name__ == "__main__":
-    from crit_app.config import FFLOGS_TOKEN
-    from crit_app.job_data.encounter_data import encounter_phases
+    from crit_app.fflogs_encounters.client import fflogs_headers
     from fflogs_rotation.job_data.data import (
         critical_hit_rate_table,
         damage_buff_table,
@@ -781,8 +799,7 @@ if __name__ == "__main__":
         potency_table,
     )
 
-    api_key = FFLOGS_TOKEN  # or copy/paste your key here
-    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+    headers = fflogs_headers()
 
     r = RotationTable(
         headers,
@@ -803,7 +820,7 @@ if __name__ == "__main__":
         guaranteed_hits_by_action_table,
         guaranteed_hits_by_buff_table,
         potency_table,
-        encounter_phases,
+        {},
         excluded_enemy_ids=[47],
         # pet_ids=[36, 35, 38, 34, 32, 37],
     )
