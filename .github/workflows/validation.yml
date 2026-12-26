@@ -1,0 +1,38 @@
+name: Build validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON: "3.12"
+
+jobs:
+  tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+      - name: Run tests
+        run: uv run --locked pytest -q
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10
+      - name: Install Chromium
+        run: uv run --locked --group browser playwright install --with-deps chromium
+      - name: Run browser tests
+        run: uv run --locked --group browser pytest -q tests/crit_app/e2e --run-browser

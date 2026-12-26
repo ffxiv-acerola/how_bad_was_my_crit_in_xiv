@@ -1,14 +1,13 @@
-name: CI Pipeline
+name: Deploy to VPS
+run-name: Deploy ${{ github.sha }} to the VPS
 
 on:
-  push:
-    branches: [ main, front-end-refactor ]
-  pull_request:
-    branches: [ main ]
+  workflow_dispatch:
+
+permissions: {}
 
 jobs:
   build-image:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/front-end-refactor'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -119,43 +118,3 @@ jobs:
         set -euo pipefail
         printf 'deploy %s\n' "$GITHUB_SHA" |
           ssh -F "$RUNNER_TEMP/ssh_config" crit-site-vps 'sudo -n /usr/local/sbin/crit-deploy'
-
-  test:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    env:
-      PYTHONPATH: ${{ github.workspace }}
-    steps:
-    - uses: actions/checkout@v3
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.12'
-
-    - name: Setup uv
-      uses: astral-sh/setup-uv@v1
-
-    - name: Install dependencies
-      run: uv sync --group dev
-
-    - name: Run tests
-      run: uv run pytest --junitxml=pytest-results.xml --cov --cov-report=xml --cov-report=html
-
-  browser:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v3
-
-    - name: Setup uv
-      uses: astral-sh/setup-uv@v1
-
-    - name: Install browser-test dependencies
-      run: uv sync --group browser
-
-    - name: Install Chromium
-      run: uv run --group browser playwright install --with-deps chromium
-
-    - name: Run browser tests
-      run: uv run --group browser pytest -q tests/crit_app/e2e --run-browser
